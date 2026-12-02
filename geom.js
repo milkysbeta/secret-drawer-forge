@@ -47,6 +47,8 @@ export const DEFAULTS = {
   mountClr: 0.5,                       // drawer + front bar clearance above the bottom surface
   barTopClr: 0.5,                      // front bar clearance below the top surface
   hang: 0,                             // shorten the housing: drawer hangs out the back by this much
+  openBack: true,                      // no back wall: reach in from behind and push the drawer out if a spring ever fails
+  reversible: true,                    // front bar = tray height, so the drawer slides in either way up
   strip: 9, screwD: 4, headD: 8, screws: 3, csFace: 'both',   // countersunk on both faces: mount either way up
   casScrew: true,                      // extra mounting screw through each cassette, behind the spring
   tol: 0.2,
@@ -82,6 +84,7 @@ export function layout(p) {
   L.LfMin = M.casL + 2;
   L.LfOpen = L.Ltray - over + 1.0;                  // housing length that just encloses the drawer
   if (p.hang > 0) { L.backWall = 0; L.Lf = Math.max(L.LfMin, L.LfOpen - p.hang); }
+  else if (p.openBack) { L.backWall = 0; L.Lf = Math.max(L.LfMin, L.LfOpen); }   // open back, drawer 1 mm inside at full push
   else { L.backWall = 2; L.Lf = Math.max(L.LfMin, L.LfOpen + 2); }
   L.hangOut = Math.max(0, L.LfOpen - L.Lf);         // how far the closed drawer sticks out the back
   // front bar fills the height between the two mounting surfaces, minus clearances
@@ -94,7 +97,8 @@ export function layout(p) {
   if (p.cheeks && L.cheekW < 4) { L.Wt = Math.max(L.WtMin, L.Wf - 2 * (4 + p.cheekGap)); L.cheekW = (L.Wf - L.Wt) / 2 - p.cheekGap; }
   L.cheekOn = p.cheeks && L.cheekW >= 3.99;
   L.barZ0 = L.zb;
-  L.barZ1 = Math.max(L.zb + L.Hd, L.Tf - p.barTopClr);
+  // reversible: bar exactly as tall as the tray, so its outside is symmetric and it fits either way up
+  L.barZ1 = p.reversible ? L.zb + L.Hd : Math.max(L.zb + L.Hd, L.Tf - p.barTopClr);
   L.barH = L.barZ1 - L.barZ0;
   L.closedGap = M.tipProtrude(M.relLatch);          // front bar to housing front when closed
   L.popStroke = M.stroke;
