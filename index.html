@@ -79,6 +79,9 @@ canvas#view{display:block;width:100%;height:100%}
 .plate-tag .n{background:var(--acc);color:#1b1305;border-radius:3px;width:20px;height:20px;display:grid;place-items:center;font-size:11px}
 .plate-tag .sz{font:11px 'JetBrains Mono',monospace;color:var(--mute)}
 .plate-tag button{padding:3px 7px;font-size:11px}
+.plate-tag{flex-wrap:wrap;max-width:190px;white-space:normal;row-gap:3px}
+.plate-tag .warn{flex-basis:100%;font-size:10.5px;font-weight:700;color:#ffb547;letter-spacing:.02em}
+.plate-tag.petg{border-color:rgba(255,181,71,.55)}
 #milky{position:absolute;right:16px;bottom:14px;display:block;line-height:0;opacity:.28;filter:saturate(.35);transition:opacity .35s,filter .35s,transform .35s ease;transform-origin:bottom right;cursor:default}
 #milky img{height:62px}
 #milky:hover{opacity:.85;filter:saturate(1);transform:scale(1.07)}
@@ -113,7 +116,7 @@ canvas#view{display:block;width:100%;height:100%}
     </div>
     <div class="note" style="margin-top:10px">Single STLs (print‑oriented):</div>
     <div class="dl" id="dl-stl"></div>
-    <p class="note"><b>Slicer:</b> 3 walls everywhere (the drawer rails, guide grooves and screw holes are then solid plastic), 15% gyroid infill is plenty for the rest; the springs and fingers print best at 100% / 4 walls.</p>
+    <p class="note"><b>Slicer:</b> the 3MF files carry their own settings per part (Bambu Studio / Orca / PrusaSlicer): 0.12 mm layers; housing, drawer and lid 3 walls + 15% gyroid (rails, grooves and screw holes come out solid); cassettes 4 walls + 40% (they take the wear and the screw clamping); springs, fingers and lugs 100%.</p>
     <p class="note"><span class="mat pla">PLA</span> housing, drawer, lid, 2 cassettes.<br>
       <span class="mat petg">PETG</span> the two <b>spring sliders</b> and two <b>finger clips</b>. These flex every time the drawer opens and closes, and PETG is the one that lasts: it bends and comes back for years. PLA is brittle, and from experience PLA springs and clips go soft or snap. No supports needed for anything.</p>
   </div></details>

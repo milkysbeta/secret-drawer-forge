@@ -39,6 +39,7 @@ const SPEC = {
   'g-house': [
     ['skin', 'Top skin', 1.2, 3, 0.1],
     ['openBack', 'Open back: push the drawer out from behind if a spring fails', 'bool'],
+    ['logo', 'Milky logo debossed 0.2 mm in the top face', 'bool'],
     ['hang', 'Shorten: drawer hangs out the back by', 0, 120, 1],
     ['sideClr', 'Drawer side clearance', 0.15, 0.8, 0.05],
     ['strip', 'Screw strip width (packs to the tightest safe size)', 9, 24, 0.5],
@@ -229,6 +230,7 @@ const geo = m => {
 const flat = g => { const n = g.toNonIndexed(); n.computeVertexNormals(); return n; };  // crisp CAD shading
 const mesh = (g, mat, name) => { const o = new THREE.Mesh(g, mat); o.castShadow = o.receiveShadow = true; if (name) o.userData.name = name; return o; };
 
+const matLogo = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.5, emissive: 0x3a1500 });
 const R = { frame: null, tray: null, lid: null, mech: [], cash: null };   // live objects
 let LAY = null, MESH = null;
 
@@ -238,6 +240,7 @@ function rebuildScene(meshes, L) {
   world.clear();
   const frame = mesh(flat(geo(meshes.frame)), matFrame, 'Housing: holds the drawer + cassettes (PLA)'); frame.renderOrder = 2; frame.castShadow = false;
   world.add(frame); R.frame = frame;
+  if (meshes.logoInlay) frame.add(mesh(flat(geo(meshes.logoInlay)), matLogo, 'Milky logo, 0.2 mm deep in the top face (paint it orange in the slicer)'));
   // sandwich surfaces: 6 mm plates touching the housing top and bottom. Their front edge is flush with
   // the front bar when the drawer is closed, so it only shows once it pops out.
   const sw = Math.max(L.Wf, L.Wt) + 60, back = Math.max(L.Lf, L.Ltray + L.closedGap) + 30, sl = back + L.setback;
@@ -698,15 +701,27 @@ function view(v) {
 
 // ------------------------------------------------------------------ build worker
 let worker = null, jobId = 0, builds = 0;
+const hqWait = new Map(); let hqId = 1e6;
+// downloads are rebuilt at 3× curve resolution (smoother holes, countersinks, rounds) before saving
+function buildHQ() {
+  return new Promise((ok, no) => { const id = ++hqId; hqWait.set(id, { ok, no }); worker.postMessage({ id, hq: true, params: { ...P } }); });
+}
+async function withHQ(fn) {
+  const busy = document.getElementById('busy'), was = busy.textContent;
+  busy.textContent = 'building high-quality print files…'; busy.style.display = 'grid';
+  try { await fn(await buildHQ()); } catch (e) { console.error(e); }
+  busy.style.display = 'none'; busy.textContent = was;
+}
 function spawn() {
   worker = new Worker('./build.worker.js', { type: 'module' });
   worker.onmessage = ({ data }) => {
     if (data.progress) return;
+    if (data.hq) { const w = hqWait.get(data.id); hqWait.delete(data.id); if (w) data.error ? w.no(data.error) : w.ok(data.meshes); return; }
     document.getElementById('busy').style.display = 'none';
     if (data.error) { console.error(data.error); document.getElementById('busy').style.display = 'grid'; document.getElementById('busy').textContent = 'build error — see console'; return; }
     if (data.id !== jobId) return;
     rebuildScene(data.meshes, data.layout);
-    if (++builds % 25 === 0) { worker.terminate(); spawn(); }   // drop the WASM heap now and then
+    if (++builds % 25 === 0 && !hqWait.size) { worker.terminate(); spawn(); }   // drop the WASM heap now and then
   };
 }
 spawn();
@@ -756,8 +771,19 @@ function orient(m, flip, name) {
   for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) pos[i + k] -= c[k];
   return { name, mesh: { pos, idx }, w: mx[0] - mn[0], d: mx[1] - mn[1] };
 }
-function printParts() {
-  const m = MESH, out = [];
+// slicer settings carried inside the 3MF: 0.12 mm layers, 15% gyroid where it's just bulk,
+// extra walls / denser infill where parts wear or flex (rails, cam, springs, screw clamping)
+const CFG = {
+  housing: { layer: 0.12, walls: 3, infill: 15, shells: 5 },
+  drawer: { layer: 0.12, walls: 3, infill: 15, shells: 5 },
+  lid: { layer: 0.12, walls: 3, infill: 15, shells: 5 },
+  cassette: { layer: 0.12, walls: 4, infill: 40, shells: 6 },
+  lug: { layer: 0.12, walls: 4, infill: 100 },
+  petg: { layer: 0.12, walls: 4, infill: 100 },
+};
+const cfgOf = file => file.startsWith('cassette') ? CFG.cassette : file.startsWith('lock_lug') ? CFG.lug : file.endsWith('PETG') ? CFG.petg : CFG[file];
+function printParts(m = MESH) {
+  const out = [];
   out.push({ ...orient(m.frame, true, 'Housing (PLA)'), file: 'housing', mat: 'pla' });
   out.push({ ...orient(m.tray, false, 'Drawer (PLA)'), file: 'drawer', mat: 'pla' });
   if (P.lid && m.lid) out.push({ ...orient(m.lid, false, 'Lid (PLA)'), file: 'lid', mat: 'pla' });
@@ -769,6 +795,7 @@ function printParts() {
   out.push({ ...orient(m.digitB, true, 'Finger clip B (PETG)'), file: 'finger_clip_B_PETG', mat: 'petg' });
   out.push({ ...orient(m.lockPin, false, 'Lock lug A (PLA)'), file: 'lock_lug', mat: 'pla' });
   out.push({ ...orient(m.lockPin, false, 'Lock lug B (PLA)'), file: 'lock_lug_B', mat: 'pla' });
+  for (const p of out) p.cfg = cfgOf(p.file);
   return out;
 }
 function pack(parts) {       // simple shelf packing on a 256 plate, 6 mm gaps
@@ -783,12 +810,23 @@ function pack(parts) {       // simple shelf packing on a 256 plate, 6 mm gaps
 const tag = () => `${P.W}x${P.L}x${P.H}`;
 function exportSet(filter, label) {
   if (!MESH) return;
-  const parts = pack(printParts().filter(filter));
-  download(threeMF(parts, `Secret Drawer ${tag()} ${label}`), `secret_drawer_${tag()}_${label}.3mf`);
+  withHQ(hq => { const parts = pack(printParts(hq).filter(filter)); download(threeMF(parts, `Secret Drawer ${tag()} ${label}`), `secret_drawer_${tag()}_${label}.3mf`); });
+}
+// one STL for a whole plate: every part moved to its spot on the plate
+function plateSTL(parts) {
+  let nv = 0, nt = 0; for (const p of parts) { nv += p.mesh.pos.length; nt += p.mesh.idx.length; }
+  const pos = new Float32Array(nv), idx = new Uint32Array(nt); let ov = 0, ot = 0;
+  for (const p of parts) {
+    const s = p.mesh.pos, b = ov / 3;
+    for (let i = 0; i < s.length; i += 3) { pos[ov + i] = s[i] + p.x; pos[ov + i + 1] = s[i + 1] + p.y; pos[ov + i + 2] = s[i + 2]; }
+    for (let i = 0; i < p.mesh.idx.length; i++) idx[ot + i] = p.mesh.idx[i] + b;
+    ov += s.length; ot += p.mesh.idx.length;
+  }
+  return stl({ pos, idx });
 }
 
-// ------------------------------------------------------------------ print layout: explode, then each part flies onto its own A1 plate
-const BED = 256;                                   // Bambu Lab A1 build plate
+// ------------------------------------------------------------------ print layout: explode, then the parts fly onto 4 print plates
+const BED = 256;                                   // 256 × 256 print plate (A1 / P1 / X1 size)
 const layoutG = new THREE.Group(); layoutG.rotation.x = -Math.PI / 2; layoutG.position.y = -150; layoutG.visible = false; scene.add(layoutG);
 function plateTexture(n) {
   const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
@@ -797,7 +835,7 @@ function plateTexture(n) {
   for (let i = 0; i <= 512; i += 512 / 8) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 512); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(512, i); x.stroke(); }
   x.strokeStyle = 'rgba(255,181,71,.5)'; x.lineWidth = 4; x.strokeRect(2, 2, 508, 508);
   x.fillStyle = 'rgba(255,255,255,.08)'; x.font = '800 120px Inter, sans-serif'; x.textAlign = 'center'; x.fillText(n, 256, 300);
-  x.font = '600 18px Inter, sans-serif'; x.fillStyle = 'rgba(255,255,255,.25)'; x.fillText('A1 · 256 × 256', 256, 490);
+  x.font = '600 18px Inter, sans-serif'; x.fillStyle = 'rgba(255,255,255,.25)'; x.fillText('Print plate · 256 × 256', 256, 490);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const matPLAsolid = new THREE.MeshStandardMaterial({ color: 0xeeebe4, roughness: 0.55 });
@@ -812,28 +850,57 @@ function clearLayout() {
   layoutG.traverse(o => { if (o.element) o.element.remove(); });
   layoutG.clear(); layoutItems = [];
 }
+// plates: what prints together. PETG all on one plate (swap filament once), PLA grouped round the drawer.
+function platePlan(meshes = MESH) {
+  const all = printParts(meshes), by = f => all.find(p => p.file === f);
+  const plates = [
+    { name: 'Housing', mat: 'pla', parts: [by('housing')] },
+    { name: 'Drawer + cassettes + lugs', mat: 'pla', parts: [by('drawer'), by('cassette_A'), by('cassette_B'), by('lock_lug'), by('lock_lug_B')] },
+    { name: 'Lid', mat: 'pla', parts: [by('lid')] },
+    { name: 'PETG parts', mat: 'petg', warn: 'Springs + finger clips. Do not print in PLA', parts: [by('spring_slider_A_PETG'), by('spring_slider_B_PETG'), by('finger_clip_A_PETG'), by('finger_clip_B_PETG')] },
+  ];
+  return plates.map(pl => ({ ...pl, parts: pl.parts.filter(Boolean) })).filter(pl => pl.parts.length).map(pl => {
+    const parts = pack(pl.parts);                    // shelf-packed in bed coords, then centred on the plate
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const p of parts) { x0 = Math.min(x0, p.x - p.w / 2); x1 = Math.max(x1, p.x + p.w / 2); y0 = Math.min(y0, p.y - p.d / 2); y1 = Math.max(y1, p.y + p.d / 2); }
+    const ox = BED / 2 - (x0 + x1) / 2, oy = BED / 2 - (y0 + y1) / 2;
+    for (const p of parts) { p.x += ox; p.y += oy; }
+    return { ...pl, parts, fits: x1 - x0 <= BED - 4 && y1 - y0 <= BED - 4 };
+  });
+}
 function buildLayout() {
   clearLayout();
-  const parts = printParts(), cols = 4, rows = Math.ceil(parts.length / cols), pitch = BED + 56;
+  const plates = platePlan(), cols = 2, rows = Math.ceil(plates.length / cols), pitch = BED + 70;
   layoutG.updateMatrixWorld(true);
-  parts.forEach((p, i) => {
-    const col = i % cols, row = Math.floor(i / cols);
-    const cx = (col - (cols - 1) / 2) * pitch, cy = (row - (rows - 1) / 2) * pitch;
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(BED, BED, 3), [plateEdge, plateEdge, plateEdge, plateEdge, new THREE.MeshStandardMaterial({ map: plateTexture(i + 1), roughness: 0.85 }), plateEdge]);
+  let k = 0;
+  plates.forEach((pl, i) => {
+    const cx = (i % cols - (cols - 1) / 2) * pitch, cy = ((rows - 1) / 2 - Math.floor(i / cols)) * pitch, n = i + 1;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(BED, BED, 3), [plateEdge, plateEdge, plateEdge, plateEdge, new THREE.MeshStandardMaterial({ map: plateTexture(n), roughness: 0.85 }), plateEdge]);
     plate.position.set(cx, cy, -1.5); plate.receiveShadow = true; layoutG.add(plate);
-    let h = 0; for (let k = 2; k < p.mesh.pos.length; k += 3) h = Math.max(h, p.mesh.pos[k]);
-    const m = mesh(flat(geo(p.mesh)), p.mat === 'petg' ? matPETG : matPLAsolid, `${p.name}: plate ${i + 1} · ${p.w.toFixed(0)} × ${p.d.toFixed(0)} × ${h.toFixed(1)} mm`);
-    // start where the exploded part is now
-    const src = sourceOf(p.file), c = new THREE.Vector3();
-    if (src) { new THREE.Box3().setFromObject(src).getCenter(c); layoutG.worldToLocal(c); }
-    const flip = FLIP.has(p.file);
-    const start = c.clone().add(new THREE.Vector3(0, 0, flip ? h / 2 : -h / 2));
-    m.position.copy(start); m.rotation.x = flip ? Math.PI : 0; m.visible = false; layoutG.add(m);
-    const d = document.createElement('div'); d.className = 'plate-tag'; d.style.opacity = 0;
-    d.innerHTML = `<span class="n">${i + 1}</span>${p.name.replace(/ \((PLA|PETG)\)/, '')} <span class="mat ${p.mat}">${p.mat.toUpperCase()}</span><button title="${p.w.toFixed(0)} × ${p.d.toFixed(0)} × ${h.toFixed(1)} mm">⬇ 3MF</button>`;
-    d.querySelector('button').onclick = () => download(threeMF([{ ...p, x: BED / 2, y: BED / 2 }], `Secret Drawer ${tag()} plate ${i + 1}`), `secret_drawer_${tag()}_plate${i + 1}_${p.file}.3mf`);
+    let H = 0;
+    for (const p of pl.parts) {
+      let h = 0; for (let j = 2; j < p.mesh.pos.length; j += 3) h = Math.max(h, p.mesh.pos[j]);
+      H = Math.max(H, h);
+      const m = mesh(flat(geo(p.mesh)), p.mat === 'petg' ? matPETG : matPLAsolid, `${p.name}: plate ${n} · ${p.w.toFixed(0)} × ${p.d.toFixed(0)} × ${h.toFixed(1)} mm`);
+      const src = sourceOf(p.file), c = new THREE.Vector3();          // start where the exploded part is now
+      if (src) { new THREE.Box3().setFromObject(src).getCenter(c); layoutG.worldToLocal(c); }
+      const flip = FLIP.has(p.file);
+      const start = c.clone().add(new THREE.Vector3(0, 0, flip ? h / 2 : -h / 2));
+      m.position.copy(start); m.rotation.x = flip ? Math.PI : 0; m.visible = false; layoutG.add(m);
+      layoutItems.push({ m, start, end: new THREE.Vector3(cx + p.x - BED / 2, cy + p.y - BED / 2, 0), rx: m.rotation.x, delay: k++ * 160 });
+    }
+    const d = document.createElement('div'); d.className = 'plate-tag' + (pl.mat === 'petg' ? ' petg' : ''); d.style.opacity = 0;
+    d.innerHTML = `<span class="n">${n}</span>${pl.name} <span class="mat ${pl.mat}">${pl.mat.toUpperCase()}</span>` +
+      `<button data-f="3mf" title="${pl.parts.length} part${pl.parts.length > 1 ? 's' : ''} · up to ${H.toFixed(1)} mm tall · settings included">⬇ 3MF</button><button data-f="stl" title="one STL with the parts in place">⬇ STL</button>` +
+      (pl.warn ? `<div class="warn">${pl.warn}</div>` : '') + (pl.fits ? '' : `<div class="warn">too big for one 256 mm plate at this size</div>`);
+    const fname = `secret_drawer_${tag()}_plate${n}_${pl.mat.toUpperCase()}`;
+    for (const btn of d.querySelectorAll('button')) btn.onclick = () => withHQ(hq => {
+      const P2 = platePlan(hq)[i];
+      if (btn.dataset.f === 'stl') download(plateSTL(P2.parts), fname + '.stl');
+      else download(threeMF(P2.parts, `Secret Drawer ${tag()} plate ${n}`), fname + '.3mf');
+    });
     const lab = new CSS2DObject(d); lab.position.set(cx, cy + BED / 2 + 22, 0); layoutG.add(lab);
-    layoutItems.push({ m, lab, d, start, end: new THREE.Vector3(cx, cy, 0), rx: m.rotation.x, delay: i * 200 });
+    layoutItems.push({ lab, d, delay: (k - 1) * 160 });
   });
 }
 const plateEdge = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.9 });
@@ -841,10 +908,10 @@ function stepLayout(now) {
   if (!layoutOn || !layoutItems.length) return;
   for (const it of layoutItems) {
     const t = clamp01((now - layoutT0 - it.delay) / 950), k = ease(t);
+    if (!it.m) { it.d.style.opacity = t >= 1 ? 1 : 0; it.lab.visible = true; continue; }
     it.m.visible = true;
     it.m.position.lerpVectors(it.start, it.end, k); it.m.position.z += Math.sin(Math.PI * k) * 90;
     it.m.rotation.x = it.rx * (1 - k);
-    it.d.style.opacity = t >= 1 ? 1 : 0; it.lab.visible = true;
   }
 }
 function tweenCam(pos, tgt) { camTween = { t: 0, p0: camera.position.clone(), p1: pos, t0: controls.target.clone(), t1: tgt }; }
@@ -859,8 +926,9 @@ function setLayout(on) {
       buildLayout(); world.updateMatrixWorld(true);
       layoutG.visible = true; layoutT0 = performance.now();
       setTimeout(() => { if (layoutOn) world.visible = false; }, 150);
-      // fit the whole plate grid: 4 × 3 plates, about 1250 × 950 mm
-      const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), dist = 1.12 * Math.max(1000 / (2 * tf), 1300 / (2 * tf * camera.aspect));
+      // fit the 2 × 2 plate grid plus the tags
+      const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), gw = (BED + 70) * 2, gh = (BED + 70) * 2 + 60;
+      const dist = 1.08 * Math.max(gh / (2 * tf), gw / (2 * tf * camera.aspect));
       const dir = new THREE.Vector3(0, 0.8, 0.6).normalize();
       tweenCam(new THREE.Vector3(0, -150, 60).addScaledVector(dir, dist), new THREE.Vector3(0, -150, 60));
     }, 750);
@@ -893,7 +961,7 @@ const stlBox = document.getElementById('dl-stl');
 for (const [file, label] of [['housing', 'Housing'], ['drawer', 'Drawer'], ['lid', 'Lid'], ['cassette_A', 'Cassette A'], ['cassette_B', 'Cassette B'],
   ['spring_slider_A_PETG', 'Spring A · PETG'], ['spring_slider_B_PETG', 'Spring B · PETG'], ['finger_clip_A_PETG', 'Finger A · PETG'], ['finger_clip_B_PETG', 'Finger B · PETG'], ['lock_lug', 'Lock lug (print 2)']]) {
   const b = document.createElement('button'); b.textContent = '⬇ ' + label;
-  b.onclick = () => { const p = MESH && printParts().find(q => q.file === file); if (p) download(stl(p.mesh), `secret_drawer_${tag()}_${file}.stl`); };
+  b.onclick = () => MESH && withHQ(hq => { const p = printParts(hq).find(q => q.file === file); if (p) download(stl(p.mesh), `secret_drawer_${tag()}_${file}.stl`); });
   stlBox.appendChild(b);
 }
 // click the drawer front in the 3D view to push it
@@ -952,4 +1020,4 @@ async function bake(fps = 30) {
   await fetch('/api/save?name=render_motion.json', { method: 'POST', body: JSON.stringify(meta) });
   return { frames: frames.length, glbBytes: glb.byteLength };
 }
-window.__sdf = { P, S, M, layout, get MESH() { return MESH; }, printParts, push, pull, bake };
+window.__sdf = { P, S, M, layout, get MESH() { return MESH; }, printParts, platePlan, buildHQ, push, pull, bake };

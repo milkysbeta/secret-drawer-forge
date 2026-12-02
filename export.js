@@ -43,12 +43,58 @@ export function threeMF(objects, title = 'Secret Drawer') {
   objects.forEach((o, i) => chunks.push(`  <item objectid="${i + 1}" transform="1 0 0 0 1 0 0 0 1 ${f(o.x)} ${f(o.y)} 0"/>\n`));
   chunks.push(' </build>\n</model>\n');
   const model = enc.encode(chunks.join(''));
+  // per-part slicer settings (o.cfg): Bambu Studio / Orca read Metadata/model_settings.config,
+  // PrusaSlicer reads Metadata/Slic3r_PE_model.config. Slicers that don't know them just ignore them.
+  const head = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n', bbs = [head], pe = [head];
+  objects.forEach((o, i) => {
+    const c = o.cfg || {}, nt = o.mesh.idx.length / 3;
+    bbs.push(`  <object id="${i + 1}">
+    <metadata key="name" value="${esc(o.name)}"/>
+    <metadata key="extruder" value="1"/>
+`);
+    if (c.layer) bbs.push(`    <metadata key="layer_height" value="${c.layer}"/>
+`);
+    if (c.walls) bbs.push(`    <metadata key="wall_loops" value="${c.walls}"/>
+`);
+    if (c.infill) bbs.push(`    <metadata key="sparse_infill_density" value="${c.infill}%"/>
+    <metadata key="sparse_infill_pattern" value="gyroid"/>
+`);
+    if (c.shells) bbs.push(`    <metadata key="top_shell_layers" value="${c.shells}"/>
+    <metadata key="bottom_shell_layers" value="${c.shells}"/>
+`);
+    bbs.push(`    <part id="1" subtype="normal_part">
+      <metadata key="name" value="${esc(o.name)}"/>
+    </part>
+  </object>
+`);
+    pe.push(`  <object id="${i + 1}" instances_count="1">
+    <metadata type="object" key="name" value="${esc(o.name)}"/>
+`);
+    if (c.layer) pe.push(`    <metadata type="object" key="layer_height" value="${c.layer}"/>
+`);
+    if (c.walls) pe.push(`    <metadata type="object" key="perimeters" value="${c.walls}"/>
+`);
+    if (c.infill) pe.push(`    <metadata type="object" key="fill_density" value="${c.infill}%"/>
+    <metadata type="object" key="fill_pattern" value="gyroid"/>
+`);
+    if (c.shells) pe.push(`    <metadata type="object" key="top_solid_layers" value="${c.shells}"/>
+    <metadata type="object" key="bottom_solid_layers" value="${c.shells}"/>
+`);
+    pe.push(`    <volume firstid="0" lastid="${nt - 1}">
+      <metadata type="volume" key="name" value="${esc(o.name)}"/>
+    </volume>
+  </object>
+`);
+  });
+  bbs.push('</config>\n'); pe.push('</config>\n');
   const files = [
     ['[Content_Types].xml', enc.encode(`<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`)],
     ['_rels/.rels', enc.encode(`<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`)],
     ['3D/3dmodel.model', model],
+    ['Metadata/model_settings.config', enc.encode(bbs.join(''))],
+    ['Metadata/Slic3r_PE_model.config', enc.encode(pe.join(''))],
   ];
   return new Blob([zip(files)], { type: 'model/3mf' });
 }

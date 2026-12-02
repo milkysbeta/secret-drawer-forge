@@ -47,6 +47,7 @@ export const DEFAULTS = {
   mountClr: 0.5,                       // drawer + front bar clearance above the bottom surface
   barTopClr: 0.5,                      // front bar clearance below the top surface
   hang: 0,                             // shorten the housing: drawer hangs out the back by this much
+  logo: true,                          // Milky logo debossed 0.2 mm into the housing's top face
   openBack: true,                      // no back wall: reach in from behind and push the drawer out if a spring ever fails
   reversible: true,                    // front bar = tray height, so the drawer slides in either way up
   strip: 9, screwD: 4, headD: 8, screws: 3, csFace: 'both',   // countersunk on both faces: mount either way up
@@ -116,15 +117,16 @@ export function build(W, p, opt = {}) {
   const { Manifold, CrossSection } = W;
   const L = layout(p);
   const parts = {};
+  const seg = n => Math.round(n * (opt.hq ? 3 : 1));   // export builds: 3× finer curves
   const box = (x0, x1, y0, y1, z0, z1) => Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
   // extrude an (x,z) profile along y from y0 to y1
   const alongY = (prof, y0, y1) => new CrossSection([ccw(prof)]).extrude(y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0]);
   // countersunk clearance hole through z0..z1; head recessed 0.3 below the face it enters from
   const rS = p.screwD / 2 + 0.15, rH = p.headD / 2 + 0.2, csD = rH - rS, REC = 0.3;
   const csHole = (x, y, z0, z1, face) => {
-    const c = [Manifold.cylinder(z1 - z0 + 2, rS, rS, 32).translate([x, y, z0 - 1])];
-    if (face === 'bottom' || face === 'both') c.push(Manifold.cylinder(REC + 1, rH, rH, 48).translate([x, y, z0 - 1]), Manifold.cylinder(csD, rH, rS, 48).translate([x, y, z0 + REC - 0.001]));
-    if (face === 'top' || face === 'both') c.push(Manifold.cylinder(REC + 1, rH, rH, 48).translate([x, y, z1 - REC]), Manifold.cylinder(csD, rS, rH, 48).translate([x, y, z1 - REC - csD + 0.001]));
+    const c = [Manifold.cylinder(z1 - z0 + 2, rS, rS, seg(32)).translate([x, y, z0 - 1])];
+    if (face === 'bottom' || face === 'both') c.push(Manifold.cylinder(REC + 1, rH, rH, seg(48)).translate([x, y, z0 - 1]), Manifold.cylinder(csD, rH, rS, seg(48)).translate([x, y, z0 + REC - 0.001]));
+    if (face === 'top' || face === 'both') c.push(Manifold.cylinder(REC + 1, rH, rH, seg(48)).translate([x, y, z1 - REC]), Manifold.cylinder(csD, rS, rH, seg(48)).translate([x, y, z1 - REC - csD + 0.001]));
     return c;
   };
 
@@ -144,7 +146,7 @@ export function build(W, p, opt = {}) {
   {
     const foot = box(-M.footS / 2, M.footS / 2, M.footY0, M.footY1, -2.5, 2.5);
     const rod = box(M.rodX0, M.rodX1, M.footY1 - 0.01, M.pinY, M.rodZ0, M.rodZ1);
-    const pin = Manifold.cylinder(5, M.pinR, M.pinR, 32).translate([M.pinX, M.pinY, -2.5]);
+    const pin = Manifold.cylinder(5, M.pinR, M.pinR, seg(32)).translate([M.pinX, M.pinY, -2.5]);
     parts.digit = Manifold.union([foot, rod, pin]);
   }
 
@@ -177,13 +179,13 @@ export function build(W, p, opt = {}) {
       // mounting screw straight through the cassette end block (just behind the spring) and the housing
       cas = cas.subtract(Manifold.union(csHole(sx, sy, 0, M.casH, p.csFace !== 'skin' ? 'bottom' : null)));
     } else {
-      cas = cas.subtract(Manifold.cylinder(M.casH + 2, 1.7, 1.7, 24).translate([sx, sy, -1]));
-      cas = cas.subtract(Manifold.cylinder(1.7, 3.4, 1.7, 24).translate([sx, sy, -0.01]));      // M3 countersink, open face
+      cas = cas.subtract(Manifold.cylinder(M.casH + 2, 1.7, 1.7, seg(24)).translate([sx, sy, -1]));
+      cas = cas.subtract(Manifold.cylinder(1.7, 3.4, 1.7, seg(24)).translate([sx, sy, -0.01]));      // M3 countersink, open face
     }
     // lock lug socket (blind, from the top) + 1.6 mm poke-out hole through the floor
     const [lx, ly] = M.lockPin, lh = M.lockS / 2 + 0.15;
     cas = cas.subtract(box(lx - lh, lx + lh, ly - lh, ly + lh, M.floorTop, M.casH + 1));
-    cas = cas.subtract(Manifold.cylinder(3, 0.8, 0.8, 16).translate([lx, ly, -1]));
+    cas = cas.subtract(Manifold.cylinder(3, 0.8, 0.8, seg(16)).translate([lx, ly, -1]));
     parts.cassette = cas;
   }
 
@@ -215,7 +217,7 @@ export function build(W, p, opt = {}) {
     // round the back wall's bottom and top back edges so a flexing drawer can't catch or scrape there
     {
       const X = L.Wt + 20, edge = (R, zc, up) => {
-        const cyl = Manifold.cylinder(X, R, R, 48).rotate([0, 90, 0]).translate([-X / 2, -Ltray + R, zc]);
+        const cyl = Manifold.cylinder(X, R, R, seg(48)).rotate([0, 90, 0]).translate([-X / 2, -Ltray + R, zc]);
         const blk = up ? box(-X / 2, X / 2, -Ltray - 1, -Ltray + R, zc, Hd + 1) : box(-X / 2, X / 2, -Ltray - 1, -Ltray + R, -1, zc);
         return blk.subtract(cyl);
       };
@@ -227,7 +229,7 @@ export function build(W, p, opt = {}) {
       const g = 1.0, c = p.tol, t = p.lidT;
       const prof = [[-(iw + g - c), 0], [iw + g - c, 0], [iw + g - c - t, t], [-(iw + g - c - t), t]];
       let lid = alongY(prof, -Ltray, -c);
-      if (p.thumb > 0) lid = lid.subtract(Manifold.cylinder(t + 2, p.thumb / 2, p.thumb / 2, 64).translate([0, -(p.thumb / 2 + 12), -1]));
+      if (p.thumb > 0) lid = lid.subtract(Manifold.cylinder(t + 2, p.thumb / 2, p.thumb / 2, seg(64)).translate([0, -(p.thumb / 2 + 12), -1]));
       // small finger notch along the front edge so the lid can be slid out
       parts.lid = lid;
     }
@@ -252,13 +254,13 @@ export function build(W, p, opt = {}) {
       cut.push(alongY([[-hb(-1), -1], [hb(-1), -1], [hb(M.casH + 0.1), M.casH + 0.1], [-hb(M.casH + 0.1), M.casH + 0.1]], -L.casDepth, 1).translate([cx, 0, 0]));
       const [sx, sy] = M.casScrew, hx = cx + s * sx, hy = sy - M.casL / 2;
       // finger flex gap, minus a solid boss around the cassette screw so it clamps into solid plastic
-      const boss = Manifold.cylinder(M.rodGapTop + 1, p.headD / 2 + 1.6, p.headD / 2 + 1.6, 48).translate([hx, hy, 0]);
+      const boss = Manifold.cylinder(M.rodGapTop + 1, p.headD / 2 + 1.6, p.headD / 2 + 1.6, seg(48)).translate([hx, hy, 0]);
       cut.push(box(cx - 11.6, cx + 11.6, -(M.casL / 2 + 47), 1, M.casH - 0.01, M.rodGapTop).subtract(boss));
       // lock lug hole straight through to the top face
       const lh = M.lockS / 2 + 0.15, [lx, ly] = M.lockPin, px = cx + s * lx, py = ly - M.casL / 2;
       cut.push(box(px - lh, px + lh, py - lh, py + lh, M.casH - 0.5, Tf + 1));
       if (p.casScrew) cut.push(...csHole(hx, hy, 0, Tf, p.csFace !== 'open' ? 'top' : null));   // through, with the cassette
-      else cut.push(Manifold.cylinder(Tf - 0.8 + 1, 1.25, 1.25, 20).translate([hx, hy, -1]));   // blind M3 pilot
+      else cut.push(Manifold.cylinder(Tf - 0.8 + 1, 1.25, 1.25, seg(20)).translate([hx, hy, -1]));   // blind M3 pilot
     }
     // mounting screw holes with countersinks
     const n = Math.max(2, p.screws | 0), y0 = -8, y1 = -(Lf - 8);
@@ -267,13 +269,21 @@ export function build(W, p, opt = {}) {
       const y = y0 + (y1 - y0) * i / (n - 1);
       for (const s of [1, -1]) cut.push(...csHole(s * sxr, y, 0, Tf, p.csFace === 'both' ? 'both' : p.csFace === 'open' ? 'bottom' : 'top'));
     }
+    // Milky logo, red areas only, debossed 0.2 mm into the top face (carton top towards the back, reads from the front)
+    if (p.logo && opt.logo) {
+      const k = Math.min(1, 0.5 * Wf / opt.logo.w, 0.4 * Lf / opt.logo.h), D = 0.2;
+      const shape = new CrossSection(opt.logo.polys, 'EvenOdd').scale([k, k]).rotate(180).translate([0, -Lf / 2]);
+      cut.push(shape.extrude(D + 1).translate([0, 0, Tf - D]));
+      parts.logoInlay = shape.extrude(D - 0.01).translate([0, 0, Tf - D + 0.005]);   // viewer only: shows the recess in orange
+      L.logoMM = [opt.logo.w * k, opt.logo.h * k];
+    }
     fr = fr.subtract(Manifold.union(cut));
     if (L.cheekOn) {
       // cheeks run from the housing front to the closed bar face; bottom matches the bar's gap,
       // top is flush (keeps them printable skin-down). Outer front corner rounded so it wraps the side.
       const r = Math.min(3, L.cheekW - 0.5, L.setback - 0.5), x0 = L.Wt / 2 + p.cheekGap, x1 = hw;
       const sq = CrossSection.square([x1 - x0, L.setback - r]).translate([x0, -0.01]);
-      const rc = CrossSection.hull([CrossSection.square([x1 - x0 - r, L.setback]).translate([x0, -0.01]), CrossSection.circle(r, 32).translate([x1 - r, L.setback - r])]);
+      const rc = CrossSection.hull([CrossSection.square([x1 - x0 - r, L.setback]).translate([x0, -0.01]), CrossSection.circle(r, seg(32)).translate([x1 - r, L.setback - r])]);
       const cs = CrossSection.union([sq, rc]);
       const ch = cs.extrude(Tf - L.barZ0).translate([0, 0, L.barZ0]);
       parts.frame = fr.add(ch).add(ch.mirror([1, 0, 0]));
