@@ -7,7 +7,11 @@ import { stl, threeMF, download } from './export.js';
 
 // ------------------------------------------------------------------ parameters UI
 const P = { ...DEFAULTS };
-try { Object.assign(P, JSON.parse(localStorage.getItem('sdf-params-v4') || '{}')); } catch {}
+try {
+  const v5 = localStorage.getItem('sdf-params-v5');
+  if (v5) Object.assign(P, JSON.parse(v5));
+  else { const old = JSON.parse(localStorage.getItem('sdf-params-v4') || '{}'); delete old.strip; Object.assign(P, old); }   // strips now pack tight
+} catch {}
 
 const SPEC = {
   'g-drawer': [
@@ -34,7 +38,7 @@ const SPEC = {
     ['skin', 'Top skin', 1.2, 3, 0.1],
     ['hang', 'Shorten: drawer hangs out the back by', 0, 120, 1],
     ['sideClr', 'Drawer side clearance', 0.15, 0.8, 0.05],
-    ['strip', 'Screw strip width (min head Ø + 6)', 9, 24, 0.5],
+    ['strip', 'Screw strip width (packs to the tightest safe size)', 9, 24, 0.5],
     ['screws', 'Screws per side', 2, 6, 1],
     ['screwD', 'Screw shank Ø', 2.5, 5.5, 0.1],
     ['headD', 'Countersink head Ø', 5, 11, 0.1],
@@ -119,44 +123,94 @@ const matPETG = new THREE.MeshStandardMaterial({ color: 0x24282f, roughness: 0.3
 const matLid = new THREE.MeshStandardMaterial({ color: 0xf4f2ed, roughness: 0.3, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });
 const matLug = new THREE.MeshStandardMaterial({ color: 0xd9c9a3, roughness: 0.5 });
 
-// cartoon New Zealand play-money for the cargo: $50 purple, $100 red, polymer-style clear window,
-// a koru, a fern frond and a kiwi. Deliberately toy-like, not a copy of a real note.
-function nzNote(value, base, dark, light) {
-  const W = 640, H = 300, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
-  const r = (X, Y, w, h, rad) => { x.beginPath(); x.roundRect(X, Y, w, h, rad); };
-  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, light); g.addColorStop(0.55, base); g.addColorStop(1, dark);
-  r(0, 0, W, H, 22); x.fillStyle = g; x.fill();
-  // wavy guilloche bands
-  x.lineWidth = 1.3; x.strokeStyle = 'rgba(255,255,255,.22)';
-  for (let k = 0; k < 14; k++) { x.beginPath(); for (let X = 0; X <= W; X += 8) x.lineTo(X, 40 + k * 17 + Math.sin(X / 38 + k * 0.7) * 9); x.stroke(); }
-  // clear window (polymer notes have one)
-  r(470, 26, 140, 248, 18); x.fillStyle = 'rgba(235,245,255,.72)'; x.fill();
-  x.strokeStyle = dark; x.lineWidth = 3; x.stroke();
-  // fern frond in the window
-  x.strokeStyle = '#2f6b3a'; x.lineWidth = 3.5; x.beginPath(); x.moveTo(540, 255); x.quadraticCurveTo(560, 150, 530, 50); x.stroke();
-  for (let i = 0; i < 9; i++) { const t = i / 9, py = 245 - t * 185, px = 540 + Math.sin(t * 2.2) * 14, l = 34 * (1 - t * 0.7);
-    for (const s of [-1, 1]) { x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + s * l * 0.6, py - 6, px + s * l, py - 16); x.stroke(); } }
-  // koru spiral
-  x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 7; x.lineCap = 'round'; x.beginPath();
-  for (let a = 0; a < 4.2 * Math.PI; a += 0.08) { const rr = 4 + a * 5.2; x.lineTo(345 + Math.cos(a) * rr, 150 + Math.sin(a) * rr); } x.stroke();
-  // cartoon kiwi
-  x.fillStyle = 'rgba(40,24,10,.82)'; x.beginPath(); x.ellipse(118, 196, 52, 38, -0.12, 0, 7); x.fill();
-  x.beginPath(); x.arc(168, 172, 17, 0, 7); x.fill();
-  x.strokeStyle = 'rgba(40,24,10,.82)'; x.lineWidth = 5; x.beginPath(); x.moveTo(182, 176); x.quadraticCurveTo(220, 190, 236, 222); x.stroke();
-  x.lineWidth = 5; for (const lx of [100, 132]) { x.beginPath(); x.moveTo(lx, 228); x.lineTo(lx - 4, 254); x.lineTo(lx + 8, 254); x.stroke(); }
-  x.fillStyle = '#fff'; x.beginPath(); x.arc(172, 167, 3.5, 0, 7); x.fill();
-  // lettering
-  x.fillStyle = '#fff'; x.font = '900 92px Inter, Arial Black, sans-serif'; x.fillText('$' + value, 26, 104);
-  x.font = '800 24px Inter, Arial, sans-serif'; x.fillText('NEW ZEALAND', 250, 50); x.font = '600 18px Inter, Arial, sans-serif'; x.fillText('AOTEAROA', 250, 74);
-  x.font = '800 40px Inter, Arial, sans-serif'; x.fillText(value, 400, 274);
-  x.font = '600 11px Inter, Arial, sans-serif'; x.fillStyle = 'rgba(255,255,255,.7)'; x.fillText('CARTOON MONEY · NOT LEGAL TENDER', 250, 286);
-  r(4, 4, W - 8, H - 8, 20); x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 3; x.stroke();
+// purple NZ $50, illustrated at true size (150 x 68 mm, 10 px/mm): guilloche rosettes, koru border,
+// a kokako (the $50's bird) on a branch, clear polymer window with a fern. An illustration, not a copy.
+function nz50Texture() {
+  const W = 1500, H = 680, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const rr = (X, Y, w, h, rad) => { x.beginPath(); x.roundRect(X, Y, w, h, rad); };
+  // paper: deep violet to lilac with soft radial light
+  let g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#4a1f73'); g.addColorStop(0.45, '#7b45b3'); g.addColorStop(1, '#b893df');
+  rr(0, 0, W, H, 30); x.fillStyle = g; x.fill(); x.save(); rr(0, 0, W, H, 30); x.clip();
+  g = x.createRadialGradient(560, 300, 20, 560, 300, 560); g.addColorStop(0, 'rgba(255,230,255,.28)'); g.addColorStop(1, 'rgba(255,230,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // fine guilloche waves across the note
+  x.lineWidth = 1;
+  for (let k = 0; k < 60; k++) {
+    x.strokeStyle = `rgba(255,255,255,${0.05 + 0.05 * (k % 3 === 0)})`; x.beginPath();
+    for (let X = 0; X <= W; X += 6) x.lineTo(X, k * 12 + Math.sin(X / 47 + k * 0.33) * 10 + Math.sin(X / 13 + k) * 1.5);
+    x.stroke();
+  }
+  // two spirograph rosettes
+  const rosette = (cx, cy, R, n, col) => {
+    x.strokeStyle = col; x.lineWidth = 1.1;
+    for (let j = 0; j < n; j++) {
+      x.beginPath();
+      for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.02) { const r = R * (0.62 + 0.38 * Math.cos(9 * a + j * 0.35)); x.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+      x.stroke();
+    }
+  };
+  rosette(330, 330, 230, 14, 'rgba(255,255,255,.16)');
+  rosette(960, 470, 150, 10, 'rgba(255,255,255,.12)');
+  // koru bands along the top and bottom edges
+  const koru = (cx, cy, s, flip) => {
+    x.beginPath();
+    for (let a = 0; a < 3.4 * Math.PI; a += 0.06) { const r = s * (0.15 + a * 0.09); x.lineTo(cx + Math.cos(a) * r * flip, cy + Math.sin(a) * r); }
+    x.stroke();
+  };
+  x.fillStyle = 'rgba(40,10,70,.35)'; x.fillRect(0, 610, W, 70); x.fillRect(0, 0, W, 66);
+  x.strokeStyle = 'rgba(255,240,255,.55)'; x.lineWidth = 2;
+  for (let X = 40; X < W; X += 64) { koru(X, 645, 24, 1); koru(X + 32, 34, 20, -1); }
+  // kokako on a branch (slate-blue songbird, black mask, blue wattle)
+  x.save(); x.translate(600, 300);
+  x.strokeStyle = '#3b2a1c'; x.lineWidth = 14; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(-260, 190); x.quadraticCurveTo(-40, 150, 230, 205); x.stroke();
+  x.lineWidth = 6; x.beginPath(); x.moveTo(120, 185); x.quadraticCurveTo(170, 140, 210, 132); x.stroke();
+  for (const [lx, ly] of [[170, 140], [205, 133], [150, 160]]) { x.fillStyle = '#4e7a3a'; x.beginPath(); x.ellipse(lx, ly - 10, 9, 20, 0.6, 0, 7); x.fill(); }
+  g = x.createLinearGradient(-160, -120, 120, 160); g.addColorStop(0, '#8ea3b8'); g.addColorStop(1, '#4a5b70');
+  x.fillStyle = g;
+  x.beginPath(); x.moveTo(-60, 150); x.quadraticCurveTo(-170, 200, -215, 226); x.quadraticCurveTo(-205, 236, -190, 232); x.quadraticCurveTo(-130, 200, -40, 168); x.closePath(); x.fill();
+  x.beginPath(); x.ellipse(-20, 60, 140, 92, -0.35, 0, 7); x.fill();
+  x.beginPath(); x.arc(100, -40, 62, 0, 7); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.ellipse(-30, 30, 90, 40, -0.4, 0, 7); x.fill();
+  x.strokeStyle = 'rgba(30,40,55,.5)'; x.lineWidth = 3;
+  for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(-120 + i * 26, 20 + i * 6); x.quadraticCurveTo(-60 + i * 22, 80, -20 + i * 18, 120); x.stroke(); }
+  x.fillStyle = '#111418'; x.beginPath(); x.moveTo(60, -60); x.quadraticCurveTo(110, -78, 170, -46); x.lineTo(170, -26); x.quadraticCurveTo(110, -40, 62, -30); x.closePath(); x.fill();
+  x.beginPath(); x.moveTo(160, -40); x.quadraticCurveTo(205, -36, 214, -16); x.quadraticCurveTo(190, -20, 158, -20); x.closePath(); x.fill();
+  g = x.createRadialGradient(158, -6, 2, 158, -6, 16); g.addColorStop(0, '#6fb6ff'); g.addColorStop(1, '#1b4fb8');
+  x.fillStyle = g; x.beginPath(); x.ellipse(156, -6, 13, 15, 0, 0, 7); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(118, -46, 4, 0, 7); x.fill();
+  x.strokeStyle = '#2a2a2a'; x.lineWidth = 6; for (const fx of [-10, 30]) { x.beginPath(); x.moveTo(fx, 140); x.lineTo(fx + 6, 172); x.stroke(); }
+  x.restore();
+  // denomination and lettering
+  x.fillStyle = '#fff'; x.shadowColor = 'rgba(30,0,60,.6)'; x.shadowBlur = 8;
+  x.font = '800 200px Georgia, "Times New Roman", serif'; x.fillText('50', 60, 300);
+  x.font = '700 60px Georgia, serif'; x.fillText('$50', 900, 150);
+  x.font = '700 38px Georgia, serif'; x.fillText('NEW ZEALAND', 60, 380);
+  x.font = 'italic 600 30px Georgia, serif'; x.fillText('Aotearoa', 60, 420);
+  x.font = '600 26px Georgia, serif'; x.fillText('FIFTY DOLLARS', 60, 560);
+  x.shadowBlur = 0;
+  x.font = '500 12px Arial, sans-serif'; x.fillStyle = 'rgba(255,255,255,.55)';
+  x.fillText('ILLUSTRATION - NOT LEGAL TENDER', 60, 590);
+  for (let i = 0; i < 9; i++) x.fillText('FIFTY DOLLARS NEW ZEALAND AOTEAROA FIFTY DOLLARS', 700, 515 + i * 11);
+  // clear polymer window with a fern frond and a holographic sheen
+  x.fillStyle = 'rgba(236,240,255,.78)'; rr(1150, 70, 290, 540, 24); x.fill();
+  g = x.createLinearGradient(1150, 70, 1440, 610);
+  ['rgba(255,120,200,.25)', 'rgba(120,220,255,.28)', 'rgba(255,240,120,.25)', 'rgba(170,120,255,.28)'].forEach((s, i) => g.addColorStop(i / 3, s));
+  x.fillStyle = g; rr(1150, 70, 290, 540, 24); x.fill();
+  x.strokeStyle = 'rgba(80,40,120,.6)'; x.lineWidth = 4; rr(1150, 70, 290, 540, 24); x.stroke();
+  x.strokeStyle = '#2f6b3a'; x.lineWidth = 6; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(1290, 580); x.bezierCurveTo(1320, 420, 1260, 260, 1300, 110); x.stroke();
+  for (let i = 0; i < 16; i++) {
+    const t = i / 16, py = 565 - t * 440, px = 1290 + Math.sin(t * 3) * 14, l = 85 * (1 - t * 0.75);
+    x.lineWidth = 3.5;
+    for (const s of [-1, 1]) { x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + s * l * 0.55, py - 10, px + s * l, py - 34); x.stroke(); }
+  }
+  x.fillStyle = 'rgba(80,40,120,.75)'; x.font = '700 44px Georgia, serif'; x.fillText('50', 1320, 590);
+  x.restore(); rr(10, 10, W - 20, H - 20, 24); x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 3; x.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-const noteMats = [
-  new THREE.MeshStandardMaterial({ map: nzNote('100', '#c0353f', '#7d1621', '#ec8a7c'), roughness: 0.55 }),
-  new THREE.MeshStandardMaterial({ map: nzNote('50', '#7a4bb0', '#46246f', '#c3a3e6'), roughness: 0.55 }),
-];
+const noteMat50 = new THREE.MeshStandardMaterial({ map: nz50Texture(), roughness: 0.45 });
+const noteMats = [noteMat50, noteMat50];
 const noteEdge = new THREE.MeshStandardMaterial({ color: 0xd9cce8, roughness: 0.6 });
 const noteBack = new THREE.MeshStandardMaterial({ color: 0x8a62bd, roughness: 0.55 });
 const matGold = new THREE.MeshStandardMaterial({ color: 0xffc85a, metalness: 1, roughness: 0.18 });
@@ -285,7 +339,7 @@ function buildDims(L) {
   dims.traverse(o => { if (o.element) o.element.remove(); });
   dims.clear();
   const f = v => v.toFixed(1), hw = L.Wf / 2, ex = hw + 14;
-  const sxr = hw - L.strip / 2;
+  const sxr = L.sx;
   // labels parked well outside the part, each joined by one thin leader
   const out = Math.max(L.Wf, L.Wt) / 2;
   dim([-hw, -L.Lf - 10, L.Tf], [hw, -L.Lf - 10, L.Tf], `Housing ${f(L.Wf)} mm`, [0, 3, 0], [out * 0.55, -40, 0]);
@@ -643,7 +697,7 @@ function spawn() {
 spawn();
 let deb = 0;
 function changed() {
-  try { localStorage.setItem('sdf-params-v4', JSON.stringify(P)); } catch {}
+  try { localStorage.setItem('sdf-params-v5', JSON.stringify(P)); } catch {}
   showStats();
   clearTimeout(deb);
   deb = setTimeout(() => { document.getElementById('busy').style.display = 'grid'; worker.postMessage({ id: ++jobId, params: { ...P } }); }, 120);
@@ -663,10 +717,10 @@ function showStats() {
     `housing &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <span>${f(L.Wf)} × ${f(L.Lf)} × ${f(L.Tf)}</span><br>` +
     `front bar &nbsp;&nbsp;&nbsp;&nbsp; <span>${f(L.Wt)} × ${f(L.barH)}</span> tall <span style="color:var(--mute)">(min ${f(L.WtMin)})</span><br>` +
     (L.cheekOn ? `side cheeks &nbsp;&nbsp; <span>${f(L.cheekW)}</span> each, ${f(P.cheekGap)} gap<br>` : '') +
-    (L.strip > P.strip + 0.01 ? `<span style="color:var(--mute)">screw strips held at ${f(L.strip)} (head Ø + 6)</span><br>` : '') +
+    (L.strip > P.strip + 0.01 ? `<span style="color:var(--mute)">screw strips packed to ${f(L.strip)} (countersink + 1.5 mm walls)</span><br>` : '') +
     `gap to surfaces <span>${f(L.Tf - L.barZ1)} top · ${f(L.zb)} bottom</span><br>` +
-    ((web => web < 2 ? `<span class="warn">⚠ only ${f(web)} mm between screw head and cassette pocket: widen the strip</span><br>`
-      : `screw head → pocket <span>${f(web)} mm</span> solid<br>`)(L.strip / 2 - (P.headD / 2 + 0.2))) +
+    ((web => web < 1.2 ? `<span class="warn">⚠ only ${f(web)} mm between screw head and cassette pocket: widen the strip</span><br>`
+      : `screw head → pocket <span>${f(web)} mm</span> solid<br>`)(L.screwIn - (P.csFace === 'skin' ? P.screwD / 2 + 1.05 : P.headD / 2 + 0.2))) +
     `sandwich gap &nbsp;&nbsp; <span>${f(L.Tf)} mm</span> between your parts<br>` +
     (L.hangOut > 0 ? `drawer hangs out <span>${f(L.hangOut)} mm</span> behind the housing<br>` : '') +
     (P.hang > 0 && L.Lf <= L.LfMin + 0.01 ? `<span style="color:var(--mute)">housing can't go shorter than ${f(L.LfMin)} (spring cassette)</span><br>` : '') +

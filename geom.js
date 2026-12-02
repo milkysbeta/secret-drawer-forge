@@ -47,7 +47,7 @@ export const DEFAULTS = {
   mountClr: 0.5,                       // drawer + front bar clearance above the bottom surface
   barTopClr: 0.5,                      // front bar clearance below the top surface
   hang: 0,                             // shorten the housing: drawer hangs out the back by this much
-  strip: 14, screwD: 4, headD: 8, screws: 3, csFace: 'both',   // countersunk on both faces: mount either way up
+  strip: 9, screwD: 4, headD: 8, screws: 3, csFace: 'both',   // countersunk on both faces: mount either way up
   casScrew: true,                      // extra mounting screw through each cassette, behind the spring
   tol: 0.2,
 };
@@ -62,11 +62,17 @@ export function layout(p) {
   L.groove = L.ridge + 0.3;
   L.gw = 3.8;                                       // guide wall between bay and cassette (room for the dovetail)
   L.dove = 0.9;                                     // cassette dovetail: 0.9 wider per side at the top than the bottom
-  L.strip = Math.max(p.strip, p.headD + 6);          // ≥ 3 mm of plastic around every countersunk head
+  // screw strip, packed tight: the screw sits as close to the cassette pocket as the countersink allows
+  // (1.5 mm wall left), and the outer edge 1.5 mm past the countersink rim
+  const rS = p.screwD / 2 + 0.15, rH = p.headD / 2 + 0.2, csWall = 1.5;
+  L.screwIn = p.csFace === 'skin' ? rS + 0.9 + csWall : rH + csWall;   // top-only heads sit over solid skin, above the pocket
+  L.screwOut = (p.csFace === 'open' ? rS : rH) + csWall;
+  L.strip = Math.max(p.strip, L.screwIn + L.screwOut);
   L.bw = L.Wd / 2 + p.sideClr;                      // half bay width
   L.casPocketW = M.casW + 0.3;
   L.xc = L.bw + L.gw + L.casPocketW / 2;            // cassette centre x
   L.Wf = 2 * (L.bw + L.gw + L.casPocketW + L.strip);
+  L.sx = L.bw + L.gw + L.casPocketW + L.screwIn;      // screw row x (each side)
   L.zb = p.mountClr;                                // tray bottom above the open face
   L.bayTop = L.zb + L.Hd + 0.4;
   L.Tf = Math.max(M.rodGapTop + 1.2, L.bayTop + p.skin);
@@ -202,6 +208,15 @@ export function build(W, p, opt = {}) {
       const prof = [[-(iw + g), z0], [iw + g, z0], [iw + g - p.lidT, Hd], [iw + g - p.lidT, Hd + 1], [-(iw + g - p.lidT), Hd + 1], [-(iw + g - p.lidT), Hd]];
       tray = tray.subtract(alongY(prof, -Ltray - 1, 0.01));
     }
+    // round the back wall's bottom and top back edges so a flexing drawer can't catch or scrape there
+    {
+      const X = L.Wt + 20, edge = (R, zc, up) => {
+        const cyl = Manifold.cylinder(X, R, R, 48).rotate([0, 90, 0]).translate([-X / 2, -Ltray + R, zc]);
+        const blk = up ? box(-X / 2, X / 2, -Ltray - 1, -Ltray + R, zc, Hd + 1) : box(-X / 2, X / 2, -Ltray - 1, -Ltray + R, -1, zc);
+        return blk.subtract(cyl);
+      };
+      tray = tray.subtract(edge(1.5, 1.5, false)).subtract(edge(1.0, Hd - 1.0, true));
+    }
     parts.tray = tray;
 
     if (p.lid) {
@@ -243,7 +258,7 @@ export function build(W, p, opt = {}) {
     }
     // mounting screw holes with countersinks
     const n = Math.max(2, p.screws | 0), y0 = -8, y1 = -(Lf - 8);
-    const sxr = hw - L.strip / 2;
+    const sxr = L.sx;
     for (let i = 0; i < n; i++) {
       const y = y0 + (y1 - y0) * i / (n - 1);
       for (const s of [1, -1]) cut.push(...csHole(s * sxr, y, 0, Tf, p.csFace === 'both' ? 'both' : p.csFace === 'open' ? 'bottom' : 'top'));

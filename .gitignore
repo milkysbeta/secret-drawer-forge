@@ -3,3 +3,4 @@ exports/
 reference/
 *.3mf
 *.stl
+render/
