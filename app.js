@@ -546,12 +546,14 @@ function mode() {
   return 'moving';
 }
 
+const bez = (a, b, c, d, t) => { const u = 1 - t; return [0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]); };
 function seqRelease() {        // push a latched drawer: overtravel, unlatch, spring pops it out
   const r0 = S.rel;
+  // pin leaves the latch pocket on one smooth Bezier: up, then round onto the release side
+  const rel0 = [-0.15, r0], rel1 = [-0.15, 27.6], rel2 = [3.0, M.relOver], rel3 = [M.pinCas[0], M.relOver];
   queue.push(phase(380, t => {
-    const r = r0 + (M.relOver - r0) * ease(t);
-    S.rel = r; S.px = -0.15 + (M.pinCas[0] + 0.15) * ease(clamp01((r - 27.4) / (M.relOver - 27.4)));
-    S.D = tipD(r); S.label = 'pressing';
+    const [px, r] = bez(rel0, rel1, rel2, rel3, ease(t));
+    S.rel = r; S.px = px; S.D = tipD(r); S.label = 'pressing';
   }));
   queue.push(phase(110, () => {}, () => tickTick(0.5, 3400)));        // unlatch: tick tick
   queue.push(phase(300, t => {
@@ -572,11 +574,12 @@ function seqClose() {          // push an open drawer home: contact, compress, l
     const r = M.relOut + (M.relOver - M.relOut) * ease(t);
     S.rel = r; S.px = along(inPath, r); S.D = tipD(r); S.label = 'compressing spring';
   }, () => tickSound(0.15, 2200)));                                                      // bar meets the sliders
-  queue.push(phase(90, t => { S.px = -7.75 + (-3.65 + 7.75) * springOut(t); }, () => tickTick(0.8, 3000)));    // goes in: tick-tick (pin over the tooth, into the pocket)
-  queue.push(phase(240, t => {
-    const r = M.relOver + (M.relLatch - M.relOver) * springOut(t);
-    S.rel = r; S.px = -3.65 + 3.5 * springOut(t); S.D = tipD(r); S.label = 'catching';
-  }));
+  // over the tooth and down into the latch pocket on one smooth Bezier (no sideways jump)
+  const c0 = [-7.75, M.relOver], c1 = [-4.6, M.relOver], c2 = [-0.15, 27.3], c3 = [-0.15, M.relLatch];
+  queue.push(phase(330, t => {
+    const [px, r] = bez(c0, c1, c2, c3, springOut(t));
+    S.rel = r; S.px = px; S.D = tipD(r); S.label = 'catching';
+  }, () => tickTick(0.8, 3000)));                                                      // goes in: tick-tick
   queue.push(phase(10, () => { S.rel = M.relLatch; S.px = -0.15; S.D = 0; S.label = 'closed · latched'; }));
 }
 function push() {
@@ -655,7 +658,14 @@ function drawCam() {
   }
   // trail
   cx.strokeStyle = 'rgba(255,181,71,.55)'; cx.lineWidth = 3; cx.beginPath();
-  S.trail.forEach(([x, y], i) => i ? cx.lineTo(X(x), Y(y)) : cx.moveTo(X(x), Y(y))); cx.stroke();
+  // trail drawn as a smooth curve through the midpoints
+  const tr = S.trail;
+  if (tr.length > 1) {
+    cx.moveTo(X(tr[0][0]), Y(tr[0][1]));
+    for (let i = 1; i < tr.length - 1; i++) cx.quadraticCurveTo(X(tr[i][0]), Y(tr[i][1]), (X(tr[i][0]) + X(tr[i + 1][0])) / 2, (Y(tr[i][1]) + Y(tr[i + 1][1])) / 2);
+    cx.lineTo(X(tr[tr.length - 1][0]), Y(tr[tr.length - 1][1]));
+  }
+  cx.lineJoin = 'round'; cx.lineCap = 'round'; cx.stroke();
   // finger rod direction hint
   cx.strokeStyle = 'rgba(90,209,255,.5)'; cx.lineWidth = 3; cx.setLineDash([6, 6]);
   cx.beginPath(); cx.moveTo(X(M.pinCas[0]), h); cx.lineTo(X(S.px), Y(S.rel)); cx.stroke(); cx.setLineDash([]);
