@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { M, DEFAULTS, layout } from './geom.js';
 import { stl, threeMF, download } from './export.js';
 
@@ -283,9 +284,11 @@ function rebuildScene(meshes, L) {
   trayG.position.z = L.zb; world.add(trayG); R.tray = trayG;
 
   R.mech = [];
-  const sliderG = flat(geo(meshes.slider)), sliderBG = flat(geo(meshes.sliderBm || meshes.slider)), digitG = flat(geo(meshes.digit)), casG = flat(geo(meshes.cassette));
+  // PETG parts: smooth shading on curved surfaces, sharp only at real edges (> 35°), so the pin and spring read round
+  const soft = g => toCreasedNormals(g, THREE.MathUtils.degToRad(35));
+  const sliderG = soft(geo(meshes.slider)), sliderBG = soft(geo(meshes.sliderBm || meshes.slider)), digitG = soft(geo(meshes.digit)), casG = flat(geo(meshes.cassette));
   const lugG = flat(geo(meshes.lockPin));
-  const springG = flat(geo(meshes.spring)); springG.translate(0, -M.bodyY0, 0);
+  const springG = soft(geo(meshes.spring)); springG.translate(0, -M.bodyY0, 0);
   for (const s of [1, -1]) {
     const g = new THREE.Group();
     g.position.set(s * L.xc, -M.casL / 2, 0);
@@ -480,7 +483,7 @@ function applyState() {
       const t = clamp01((b[i + 1] - M.footY1) / span);
       a[i] = b[i] + defl * t * t * (3 - t) / 2;
     }
-    g.attributes.position.needsUpdate = true; g.computeVertexNormals();
+    g.attributes.position.needsUpdate = true;   // the bend is gentle: keep the smooth normals
   }
   applyExplode();
   document.getElementById('st-state').textContent = S.label;
