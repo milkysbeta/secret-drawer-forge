@@ -1,0 +1,5 @@
+exports/
+.claude/
+reference/
+*.3mf
+*.stl
