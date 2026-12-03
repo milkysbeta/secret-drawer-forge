@@ -69,6 +69,10 @@ canvas#view{display:block;width:100%;height:100%}
 .labels{position:absolute;inset:0;pointer-events:none}
 .dim{font:500 9.5px Inter,sans-serif;letter-spacing:.02em;color:rgba(214,228,238,.78);background:rgba(10,13,17,.55);border:1px solid rgba(160,180,196,.18);padding:1px 5px;border-radius:2px;white-space:nowrap}
 .dim.big{font-size:10.5px;color:rgba(255,226,180,.9);border-color:rgba(255,181,71,.3)}
+.dim.edit{pointer-events:auto;cursor:pointer;transition:border-color .15s,color .15s}
+.dim.edit:hover{color:#fff;border-color:rgba(255,181,71,.8)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,181,71,.0);background:rgba(255,181,71,.0)}15%{box-shadow:0 0 0 2px rgba(255,181,71,.85);background:rgba(255,181,71,.16)}100%{box-shadow:0 0 0 0 rgba(255,181,71,0);background:rgba(255,181,71,0)}}
+aside .pulse{animation:pulse 1.6s ease-out 1;border-radius:4px}
 #tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .2s,left .25s ease,top .25s ease;font:400 10px Inter,sans-serif;color:rgba(230,233,238,.75);background:rgba(12,14,18,.6);border:1px solid rgba(255,181,71,.18);padding:3px 7px;border-radius:2px;max-width:220px;line-height:1.35;backdrop-filter:blur(3px)}
 #tip b{display:block;color:rgba(255,196,110,.9);font-weight:600;font-size:10.5px}
 #callout{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .2s}
@@ -147,7 +151,7 @@ canvas#view{display:block;width:100%;height:100%}
   </div>
   <svg id="callout"><line id="co-line"/><circle id="co-dot" r="2.5"/></svg>
   <a id="milky" href="https://sweetfix.co.nz" target="_blank" rel="noopener" title="Milky · sweetfix.co.nz"><img src="milky-logo.png" alt="Milky"></a>
-  <div id="views"><button data-v="iso">Iso</button><button data-v="under">Underside</button><button data-v="top">Top</button><button data-v="mech">Mechanism</button><span class="vsep"></span><button id="b-labels" title="Show part names when you hover">Text labels: off</button></div>
+  <div id="views"><button data-v="iso">Iso</button><button data-v="under">Underside</button><button data-v="top">Top</button><button data-v="mech">Mechanism</button><span class="vsep"></span><button id="b-labels" title="Point at a part to see its name and what it does">Hover part names: off</button></div>
   <div id="busy">rebuilding…</div>
   <div id="tip"></div>
 </main>

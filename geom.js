@@ -47,7 +47,7 @@ export const DEFAULTS = {
   mountClr: 0.5,                       // drawer + front bar clearance above the bottom surface
   barTopClr: 0.5,                      // front bar clearance below the top surface
   hang: 0,                             // shorten the housing: drawer hangs out the back by this much
-  logo: true,                          // Milky logo debossed 0.2 mm into the housing's top face
+  logo: true,                          // Milky logo debossed 0.3 mm into the underside of cassette A
   openBack: true,                      // no back wall: reach in from behind and push the drawer out if a spring ever fails
   reversible: true,                    // front bar = tray height, so the drawer slides in either way up
   strip: 9, screwD: 4, headD: 8, screws: 3, csFace: 'both',   // countersunk on both faces: mount either way up
@@ -194,6 +194,16 @@ export function build(W, p, opt = {}) {
     const a = M.lockS / 2, c = 0.4, len = L.pinLen;
     const prof = [[-a + c, 0], [a - c, 0], [a, c], [a, len - c], [a - c, len], [-a + c, len], [-a, len - c], [-a, c]];
     parts.lockPin = new CrossSection([ccw(prof)]).extrude(M.lockS);   // lying flat (prints strongest): x ±1.5, y 0..len, z 0..3
+    // print version: both lugs on a thin frame with 0.6 mm snap-off tabs, so two tiny parts can't let go of the bed
+    const pin = parts.lockPin, gap = 4, rail = 1.4, rh = 1.0, tab = 0.7, th = 0.6, m = 2.2;
+    const xA = -(a + gap / 2), xB = a + gap / 2, X0 = xA - a - m - rail, X1 = xB + a + m + rail, Y0 = -m - rail, Y1 = len + m + rail;
+    const frame = box(X0, X1, Y0, Y1, 0, rh).subtract(box(X0 + rail, X1 - rail, Y0 + rail, Y1 - rail, -1, rh + 1));
+    const tabs = [];
+    for (const [x, s] of [[xA, -1], [xB, 1]]) {
+      tabs.push(box(x + s * a - (s > 0 ? 0 : m), x + s * a + (s > 0 ? m : 0), len / 2 - tab / 2, len / 2 + tab / 2, 0, th));   // side tab
+      tabs.push(box(x - tab / 2, x + tab / 2, -m, 0.01, 0, th));                                                              // end tab
+    }
+    parts.lugTree = Manifold.union([frame, pin.translate([xA, 0, 0]), pin.translate([xB, 0, 0]), ...tabs]);
   }
 
   // ---------------- drawer tray + front bar (PLA)
@@ -269,14 +279,6 @@ export function build(W, p, opt = {}) {
       const y = y0 + (y1 - y0) * i / (n - 1);
       for (const s of [1, -1]) cut.push(...csHole(s * sxr, y, 0, Tf, p.csFace === 'both' ? 'both' : p.csFace === 'open' ? 'bottom' : 'top'));
     }
-    // Milky logo, red areas only, debossed 0.2 mm into the top face (carton top towards the back, reads from the front)
-    if (p.logo && opt.logo) {
-      const k = Math.min(1, 0.5 * Wf / opt.logo.w, 0.4 * Lf / opt.logo.h), D = 0.2;
-      const shape = new CrossSection(opt.logo.polys, 'EvenOdd').scale([k, k]).rotate(180).translate([0, -Lf / 2]);
-      cut.push(shape.extrude(D + 1).translate([0, 0, Tf - D]));
-      parts.logoInlay = shape.extrude(D - 0.01).translate([0, 0, Tf - D + 0.005]);   // viewer only: shows the recess in orange
-      L.logoMM = [opt.logo.w * k, opt.logo.h * k];
-    }
     fr = fr.subtract(Manifold.union(cut));
     if (L.cheekOn) {
       // cheeks run from the housing front to the closed bar face; bottom matches the bar's gap,
@@ -306,6 +308,15 @@ export function build(W, p, opt = {}) {
   parts.sliderBm = parts.sliderPrintB.mirror(X).intersect(bodyBox);   // B body in A coordinates (the view mirrors it back)
   parts.digitB = parts.digit.mirror(X);
   parts.cassetteB = parts.cassette.mirror(X);
+  parts.cassettePlain = parts.cassette;                // viewer: side B is drawn by mirroring A, so it needs A without the logo
+  // Milky logo (red areas), cassette A only: 0.3 mm into its underside, under the slider channel. Mirrored so it
+  // reads the right way round when you look up at the underside (it prints face-down on the bed).
+  if (p.logo && opt.logo) {
+    const k = 18 / opt.logo.w, D = 0.3, m = (M.casW - 18) / 2;   // 18 mm wide; the gap past the carton's base = the side gaps
+    const cy = M.casL / 2 - m - opt.logo.h * k / 2;                    // slid down to the cassette's front end
+    const shape = new CrossSection(opt.logo.polys, 'EvenOdd').scale([k, k]).mirror([0, 1]).translate([0, cy]);
+    parts.cassette = parts.cassette.subtract(shape.extrude(D + 1).translate([0, 0, -1]));
+  }
   const out = {};
   for (const [k, m] of Object.entries(parts)) out[k] = toMesh(m);
   return { meshes: out, layout: L };

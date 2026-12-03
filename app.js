@@ -39,7 +39,7 @@ const SPEC = {
   'g-house': [
     ['skin', 'Top skin', 1.2, 3, 0.1],
     ['openBack', 'Open back: push the drawer out from behind if a spring fails', 'bool'],
-    ['logo', 'Milky logo debossed 0.2 mm in the top face', 'bool'],
+    ['logo', 'Milky logo pressed into the underside of cassette A (0.3 mm)', 'bool'],
     ['hang', 'Shorten: drawer hangs out the back by', 0, 120, 1],
     ['sideClr', 'Drawer side clearance', 0.15, 0.8, 0.05],
     ['strip', 'Screw strip width (packs to the tightest safe size)', 9, 24, 0.5],
@@ -57,14 +57,14 @@ function buildUI() {
     const g = document.getElementById(gid);
     for (const [k, label, a, b, step] of rows) {
       if (a === 'bool') {
-        const d = document.createElement('label'); d.className = 'chk';
+        const d = document.createElement('label'); d.className = 'chk'; d.dataset.k = k;
         d.innerHTML = `<input type="checkbox"> ${label}`;
         const c = d.querySelector('input'); c.checked = !!P[k];
         c.onchange = () => { P[k] = c.checked; changed(); };
         g.appendChild(d); continue;
       }
       if (a === 'seg') {
-        const d = document.createElement('div');
+        const d = document.createElement('div'); d.dataset.k = k;
         d.innerHTML = `<div class="row"><label>${label}</label></div><div class="seg"></div>`;
         const s = d.querySelector('.seg');
         for (const [v, t] of b) {
@@ -74,7 +74,7 @@ function buildUI() {
         }
         g.appendChild(d); continue;
       }
-      const d = document.createElement('div'); d.className = 'row';
+      const d = document.createElement('div'); d.className = 'row'; d.dataset.k = k;
       const full = ['W', 'L', 'H'].includes(k) ? ` <span class="full" id="full-${k}"></span>` : '';
       d.innerHTML = `<label>${label}${full}</label><input type="number" min="${a}" max="${b}" step="${step}"><input type="range" min="${a}" max="${b}" step="${step}">`;
       const [num, rng] = d.querySelectorAll('input');
@@ -84,6 +84,16 @@ function buildUI() {
       g.appendChild(d);
     }
   }
+}
+
+// jump to a setting from the 3D view: open its section, scroll it into view, pulse it, ready to type
+function focusParam(k) {
+  const el = document.querySelector(`aside [data-k="${k}"]`); if (!el) return;
+  const det = el.closest('details'); if (det) det.open = true;
+  const side = el.closest('aside'), er = el.getBoundingClientRect(), sr = side.getBoundingClientRect();
+  side.scrollTo({ top: side.scrollTop + er.top - sr.top - (sr.height - er.height) / 2, behavior: 'smooth' });
+  el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse');
+  const inp = el.querySelector('input[type=number]'); if (inp) setTimeout(() => { inp.focus({ preventScroll: true }); inp.select(); }, 450);
 }
 
 // ------------------------------------------------------------------ three.js scene
@@ -107,7 +117,7 @@ const fill = new THREE.DirectionalLight(0xfff3e6, 1.5); fill.position.set(-200, 
 const rim = new THREE.DirectionalLight(0xbfd8ff, 0.7); rim.position.set(300, -120, 200);
 scene.add(sun, fill, rim, new THREE.HemisphereLight(0xdfe8ff, 0x8a8f99, 1.1));
 
-const grid = new THREE.GridHelper(1200, 60, 0x2a3038, 0x1a1e24); scene.add(grid);
+const grid = new THREE.GridHelper(1200, 60, 0x2a3038, 0x1a1e24); grid.position.y = -14; scene.add(grid);   // below the model: at 0 it shared the bottom faces' plane and z-fought (shimmer while orbiting)
 
 // world group: model in Z-up millimetres
 // faint see-through stand-ins for the two parts the drawer is sandwiched between
@@ -127,65 +137,54 @@ const matPETG = new THREE.MeshStandardMaterial({ color: 0x24282f, roughness: 0.3
 const matLid = new THREE.MeshStandardMaterial({ color: 0xf4f2ed, roughness: 0.3, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });
 const matLug = new THREE.MeshStandardMaterial({ color: 0xd9c9a3, roughness: 0.5 });
 
-// purple NZ $50, illustrated at true size (150 x 68 mm, 10 px/mm): guilloche rosettes, koru border,
-// a kokako (the $50's bird) on a branch, clear polymer window with a fern. An illustration, not a copy.
+// NZ-inspired $50 prop artwork at the real 150 x 72 mm proportion. It borrows the current note's
+// purple palette, kokako, Pureora forest and blue mushroom themes, but deliberately remains an
+// illustration rather than a reproduction: no portrait, serial, issuer text or copied security art.
 function nz50Texture() {
-  const W = 1500, H = 680, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const W = 1500, H = 720, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   const rr = (X, Y, w, h, rad) => { x.beginPath(); x.roundRect(X, Y, w, h, rad); };
-  // paper: deep violet to lilac with soft radial light
-  let g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#4a1f73'); g.addColorStop(0.45, '#7b45b3'); g.addColorStop(1, '#b893df');
+  // Polymer base: a cooler, richer violet with warm mauve highlights, closer to the $50 family.
+  let g = x.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#39205f'); g.addColorStop(0.34, '#664096'); g.addColorStop(0.68, '#8c65b4'); g.addColorStop(1, '#c7add9');
   rr(0, 0, W, H, 30); x.fillStyle = g; x.fill(); x.save(); rr(0, 0, W, H, 30); x.clip();
-  g = x.createRadialGradient(560, 300, 20, 560, 300, 560); g.addColorStop(0, 'rgba(255,230,255,.28)'); g.addColorStop(1, 'rgba(255,230,255,0)');
+  g = x.createRadialGradient(560, 300, 30, 560, 300, 610); g.addColorStop(0, 'rgba(246,231,255,.23)'); g.addColorStop(1, 'rgba(246,231,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  // fine guilloche waves across the note
-  x.lineWidth = 1;
-  for (let k = 0; k < 60; k++) {
-    x.strokeStyle = `rgba(255,255,255,${0.05 + 0.05 * (k % 3 === 0)})`; x.beginPath();
-    for (let X = 0; X <= W; X += 6) x.lineTo(X, k * 12 + Math.sin(X / 47 + k * 0.33) * 10 + Math.sin(X / 13 + k) * 1.5);
-    x.stroke();
-  }
-  // two spirograph rosettes
-  const rosette = (cx, cy, R, n, col) => {
-    x.strokeStyle = col; x.lineWidth = 1.1;
-    for (let j = 0; j < n; j++) {
-      x.beginPath();
-      for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.02) { const r = R * (0.62 + 0.38 * Math.cos(9 * a + j * 0.35)); x.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
-      x.stroke();
+  // Pureora-inspired forest layers. The old cyclone/spirograph decoration is intentionally gone.
+  const ridge = (base, amp, col, step, phase = 0) => {
+    x.beginPath(); x.moveTo(0, H);
+    for (let X = 0; X <= W; X += step) x.lineTo(X, base + Math.sin(X / 145 + phase) * amp + Math.sin(X / 51 + phase) * amp * .22);
+    x.lineTo(W, H); x.closePath(); x.fillStyle = col; x.fill();
+  };
+  ridge(500, 62, 'rgba(38,53,55,.18)', 8, .4);
+  ridge(565, 48, 'rgba(23,45,42,.28)', 8, 1.7);
+  ridge(630, 34, 'rgba(16,31,33,.42)', 8, 3.2);
+
+  // A restrained stepped poutama-inspired border reads as structure rather than swirling decoration.
+  const stepBand = (y, flip = 1) => {
+    x.strokeStyle = 'rgba(244,232,255,.52)'; x.lineWidth = 3; x.beginPath();
+    for (let X = -40; X < W + 60; X += 80) {
+      x.moveTo(X, y); x.lineTo(X + 20, y); x.lineTo(X + 20, y + 18 * flip);
+      x.lineTo(X + 40, y + 18 * flip); x.lineTo(X + 40, y + 36 * flip); x.lineTo(X + 62, y + 36 * flip);
     }
-  };
-  rosette(330, 330, 230, 14, 'rgba(255,255,255,.16)');
-  rosette(960, 470, 150, 10, 'rgba(255,255,255,.12)');
-  // koru bands along the top and bottom edges
-  const koru = (cx, cy, s, flip) => {
-    x.beginPath();
-    for (let a = 0; a < 3.4 * Math.PI; a += 0.06) { const r = s * (0.15 + a * 0.09); x.lineTo(cx + Math.cos(a) * r * flip, cy + Math.sin(a) * r); }
     x.stroke();
   };
-  x.fillStyle = 'rgba(40,10,70,.35)'; x.fillRect(0, 610, W, 70); x.fillRect(0, 0, W, 66);
-  x.strokeStyle = 'rgba(255,240,255,.55)'; x.lineWidth = 2;
-  for (let X = 40; X < W; X += 64) { koru(X, 645, 24, 1); koru(X + 32, 34, 20, -1); }
-  // kokako on a branch (slate-blue songbird, black mask, blue wattle)
-  x.save(); x.translate(600, 300);
-  x.strokeStyle = '#3b2a1c'; x.lineWidth = 14; x.lineCap = 'round';
-  x.beginPath(); x.moveTo(-260, 190); x.quadraticCurveTo(-40, 150, 230, 205); x.stroke();
-  x.lineWidth = 6; x.beginPath(); x.moveTo(120, 185); x.quadraticCurveTo(170, 140, 210, 132); x.stroke();
-  for (const [lx, ly] of [[170, 140], [205, 133], [150, 160]]) { x.fillStyle = '#4e7a3a'; x.beginPath(); x.ellipse(lx, ly - 10, 9, 20, 0.6, 0, 7); x.fill(); }
-  g = x.createLinearGradient(-160, -120, 120, 160); g.addColorStop(0, '#8ea3b8'); g.addColorStop(1, '#4a5b70');
-  x.fillStyle = g;
-  x.beginPath(); x.moveTo(-60, 150); x.quadraticCurveTo(-170, 200, -215, 226); x.quadraticCurveTo(-205, 236, -190, 232); x.quadraticCurveTo(-130, 200, -40, 168); x.closePath(); x.fill();
-  x.beginPath(); x.ellipse(-20, 60, 140, 92, -0.35, 0, 7); x.fill();
-  x.beginPath(); x.arc(100, -40, 62, 0, 7); x.fill();
-  x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.ellipse(-30, 30, 90, 40, -0.4, 0, 7); x.fill();
-  x.strokeStyle = 'rgba(30,40,55,.5)'; x.lineWidth = 3;
-  for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(-120 + i * 26, 20 + i * 6); x.quadraticCurveTo(-60 + i * 22, 80, -20 + i * 18, 120); x.stroke(); }
-  x.fillStyle = '#111418'; x.beginPath(); x.moveTo(60, -60); x.quadraticCurveTo(110, -78, 170, -46); x.lineTo(170, -26); x.quadraticCurveTo(110, -40, 62, -30); x.closePath(); x.fill();
-  x.beginPath(); x.moveTo(160, -40); x.quadraticCurveTo(205, -36, 214, -16); x.quadraticCurveTo(190, -20, 158, -20); x.closePath(); x.fill();
-  g = x.createRadialGradient(158, -6, 2, 158, -6, 16); g.addColorStop(0, '#6fb6ff'); g.addColorStop(1, '#1b4fb8');
-  x.fillStyle = g; x.beginPath(); x.ellipse(156, -6, 13, 15, 0, 0, 7); x.fill();
-  x.fillStyle = '#fff'; x.beginPath(); x.arc(118, -46, 4, 0, 7); x.fill();
-  x.strokeStyle = '#2a2a2a'; x.lineWidth = 6; for (const fx of [-10, 30]) { x.beginPath(); x.moveTo(fx, 140); x.lineTo(fx + 6, 172); x.stroke(); }
-  x.restore();
-  // denomination and lettering
+  x.fillStyle = 'rgba(31,15,54,.38)'; x.fillRect(0, 0, W, 70); x.fillRect(0, H - 76, W, 76);
+  stepBand(20, 1); stepBand(H - 22, -1);
+
+  // Sky-blue mushrooms, a distinctive part of the $50 note's native-forest theme.
+  for (const [mx, my, ms] of [[865, 585, 1], [925, 615, .72], [1000, 570, .82]]) {
+    x.fillStyle = '#d9f5f2'; x.fillRect(mx - 4 * ms, my, 8 * ms, 34 * ms);
+    g = x.createRadialGradient(mx - 10 * ms, my - 4 * ms, 2, mx, my, 34 * ms);
+    g.addColorStop(0, '#9cebe8'); g.addColorStop(.55, '#39bfc6'); g.addColorStop(1, '#136f89');
+    x.fillStyle = g; x.beginPath(); x.ellipse(mx, my, 34 * ms, 17 * ms, -.08, Math.PI, 0); x.closePath(); x.fill();
+  }
+  // kokako: an engraved-style illustration rendered in ComfyUI (kokako.png, white keyed out so it reads as ink)
+  if (kokakoImg.complete && kokakoImg.naturalWidth) {
+    const s = 600 / Math.max(kokakoImg.naturalWidth, kokakoImg.naturalHeight);
+    const iw = kokakoImg.naturalWidth * s, ih = kokakoImg.naturalHeight * s;
+    x.drawImage(kokakoImg, 640 - iw / 2, 372 - ih / 2, iw, ih);
+  }
+  // Denomination and unambiguous prop lettering.
   x.fillStyle = '#fff'; x.shadowColor = 'rgba(30,0,60,.6)'; x.shadowBlur = 8;
   x.font = '800 200px Georgia, "Times New Roman", serif'; x.fillText('50', 60, 300);
   x.font = '700 60px Georgia, serif'; x.fillText('$50', 900, 150);
@@ -193,31 +192,34 @@ function nz50Texture() {
   x.font = 'italic 600 30px Georgia, serif'; x.fillText('Aotearoa', 60, 420);
   x.font = '600 26px Georgia, serif'; x.fillText('FIFTY DOLLARS', 60, 560);
   x.shadowBlur = 0;
-  x.font = '500 12px Arial, sans-serif'; x.fillStyle = 'rgba(255,255,255,.55)';
-  x.fillText('ILLUSTRATION - NOT LEGAL TENDER', 60, 590);
-  for (let i = 0; i < 9; i++) x.fillText('FIFTY DOLLARS NEW ZEALAND AOTEAROA FIFTY DOLLARS', 700, 515 + i * 11);
-  // clear polymer window with a fern frond and a holographic sheen
-  x.fillStyle = 'rgba(236,240,255,.78)'; rr(1150, 70, 290, 540, 24); x.fill();
-  g = x.createLinearGradient(1150, 70, 1440, 610);
-  ['rgba(255,120,200,.25)', 'rgba(120,220,255,.28)', 'rgba(255,240,120,.25)', 'rgba(170,120,255,.28)'].forEach((s, i) => g.addColorStop(i / 3, s));
-  x.fillStyle = g; rr(1150, 70, 290, 540, 24); x.fill();
+  x.font = '700 18px Arial, sans-serif'; x.fillStyle = 'rgba(255,255,255,.75)';
+  x.fillText('PROP ILLUSTRATION · NOT LEGAL TENDER', 60, 600);
+  // Decorative translucent panel, not a copied holographic/security window.
+  x.fillStyle = 'rgba(238,242,250,.74)'; rr(1150, 78, 290, 560, 24); x.fill();
+  g = x.createLinearGradient(1150, 78, 1440, 638);
+  ['rgba(211,157,218,.32)', 'rgba(112,205,211,.25)', 'rgba(231,197,115,.28)', 'rgba(141,112,196,.3)'].forEach((s, i) => g.addColorStop(i / 3, s));
+  x.fillStyle = g; rr(1150, 78, 290, 560, 24); x.fill();
   x.strokeStyle = 'rgba(80,40,120,.6)'; x.lineWidth = 4; rr(1150, 70, 290, 540, 24); x.stroke();
   x.strokeStyle = '#2f6b3a'; x.lineWidth = 6; x.lineCap = 'round';
-  x.beginPath(); x.moveTo(1290, 580); x.bezierCurveTo(1320, 420, 1260, 260, 1300, 110); x.stroke();
+  x.beginPath(); x.moveTo(1290, 610); x.bezierCurveTo(1320, 440, 1260, 270, 1300, 110); x.stroke();
   for (let i = 0; i < 16; i++) {
     const t = i / 16, py = 565 - t * 440, px = 1290 + Math.sin(t * 3) * 14, l = 85 * (1 - t * 0.75);
     x.lineWidth = 3.5;
     for (const s of [-1, 1]) { x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + s * l * 0.55, py - 10, px + s * l, py - 34); x.stroke(); }
   }
-  x.fillStyle = 'rgba(80,40,120,.75)'; x.font = '700 44px Georgia, serif'; x.fillText('50', 1320, 590);
+  x.fillStyle = 'rgba(80,40,120,.75)'; x.font = '700 44px Georgia, serif'; x.fillText('50', 1320, 615);
   x.restore(); rr(10, 10, W - 20, H - 20, 24); x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 3; x.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
+const kokakoImg = new Image();
 const noteMat50 = new THREE.MeshStandardMaterial({ map: nz50Texture(), roughness: 0.45 });
+kokakoImg.onload = () => { noteMat50.map.dispose(); noteMat50.map = nz50Texture(); noteMat50.needsUpdate = true; };
+kokakoImg.src = 'kokako.png';
 const noteMats = [noteMat50, noteMat50];
 const noteEdge = new THREE.MeshStandardMaterial({ color: 0xd9cce8, roughness: 0.6 });
 const noteBack = new THREE.MeshStandardMaterial({ color: 0x8a62bd, roughness: 0.55 });
-const matGold = new THREE.MeshStandardMaterial({ color: 0xffc85a, metalness: 1, roughness: 0.18 });
+// Warm 18-carat-style gold: less lemon-yellow, with enough roughness to keep the form readable.
+const matGold = new THREE.MeshStandardMaterial({ color: 0xd6a84b, metalness: 1, roughness: 0.23, envMapIntensity: 1.35 });
 const matGem = new THREE.MeshPhysicalMaterial({ color: 0xeaf6ff, metalness: 0, roughness: 0, transmission: 0.6, ior: 2.4, thickness: 2, clearcoat: 1 });
 
 const geo = m => {
@@ -230,7 +232,6 @@ const geo = m => {
 const flat = g => { const n = g.toNonIndexed(); n.computeVertexNormals(); return n; };  // crisp CAD shading
 const mesh = (g, mat, name) => { const o = new THREE.Mesh(g, mat); o.castShadow = o.receiveShadow = true; if (name) o.userData.name = name; return o; };
 
-const matLogo = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.5, emissive: 0x3a1500 });
 const R = { frame: null, tray: null, lid: null, mech: [], cash: null };   // live objects
 let LAY = null, MESH = null;
 
@@ -240,7 +241,6 @@ function rebuildScene(meshes, L) {
   world.clear();
   const frame = mesh(flat(geo(meshes.frame)), matFrame, 'Housing: holds the drawer + cassettes (PLA)'); frame.renderOrder = 2; frame.castShadow = false;
   world.add(frame); R.frame = frame;
-  if (meshes.logoInlay) frame.add(mesh(flat(geo(meshes.logoInlay)), matLogo, 'Milky logo, 0.2 mm deep in the top face (paint it orange in the slicer)'));
   // sandwich surfaces: 6 mm plates touching the housing top and bottom. Their front edge is flush with
   // the front bar when the drawer is closed, so it only shows once it pops out.
   const sw = Math.max(L.Wf, L.Wt) + 60, back = Math.max(L.Lf, L.Ltray + L.closedGap) + 30, sl = back + L.setback;
@@ -252,7 +252,7 @@ function rebuildScene(meshes, L) {
   // cargo: purple NZ $50 notes folded in half (cartoon), plus a gold ring
   const cargo = new THREE.Group();
   const NOTE = 'NZ $50, folded (cartoon, just showing what fits)';
-  const k = Math.min(1, (P.W - 6) / 68, (P.L - 12) / 156), lw = 75 * k, nw = 68 * k, nT = 0.15;
+  const k = Math.min(1, (P.W - 6) / 72, (P.L - 12) / 156), lw = 75 * k, nw = 72 * k, nT = 0.15;
   const two = P.L - 12 >= 2 * lw + 6;
   // one leaf of a folded note: a thin card showing one half (u0..u0+0.5) of the note face
   const leaf = u0 => {
@@ -291,7 +291,7 @@ function rebuildScene(meshes, L) {
   R.mech = [];
   // PETG parts: smooth shading on curved surfaces, sharp only at real edges (> 35°), so the pin and spring read round
   const soft = g => toCreasedNormals(g, THREE.MathUtils.degToRad(35));
-  const sliderG = soft(geo(meshes.slider)), sliderBG = soft(geo(meshes.sliderBm || meshes.slider)), digitG = soft(geo(meshes.digit)), casG = flat(geo(meshes.cassette));
+  const sliderG = soft(geo(meshes.slider)), sliderBG = soft(geo(meshes.sliderBm || meshes.slider)), digitG = soft(geo(meshes.digit)), casG = flat(geo(meshes.cassette)), casBG = flat(geo(meshes.cassettePlain || meshes.cassette));
   const lugG = flat(geo(meshes.lockPin));
   const springG = soft(geo(meshes.spring)); springG.translate(0, -M.bodyY0, 0);
   for (const s of [1, -1]) {
@@ -299,7 +299,7 @@ function rebuildScene(meshes, L) {
     g.position.set(s * L.xc, -M.casL / 2, 0);
     if (s < 0) g.scale.x = -1;
     const AB = s > 0 ? 'A' : 'B';
-    const cas = mesh(casG, matCas, `Cassette ${AB}: dovetails into the housing (PLA)`); cas.renderOrder = 1; g.add(cas);
+    const cas = mesh(s > 0 ? casG : casBG, matCas, `Cassette ${AB}: dovetails into the housing (PLA)`); cas.renderOrder = 1; g.add(cas);
     const sl = new THREE.Group(); sl.add(mesh(s > 0 ? sliderG : sliderBG, matPETG, `Spring slider ${AB}: heart cam (PETG)`));
     const sp = mesh(springG, matPETG, `Spring slider ${AB}: spring (PETG)`); sp.position.y = M.bodyY0; sl.add(sp);
     // lock lug: stands up through the housing into the cassette end block
@@ -326,20 +326,21 @@ const dims = new THREE.Group(); let showDims = false;
 const dimMat = new THREE.LineBasicMaterial({ color: 0x8fd6f5, depthTest: false, transparent: true, opacity: 0.55 });
 // every label sits off to the side, joined to what it measures by a thin leader with a dot on the part
 const leadMat = new THREE.LineBasicMaterial({ color: 0x9fb4c4, depthTest: false, transparent: true, opacity: 0.35 });
-function dim(a, b, text, tick = [0, 0, 3], off = [0, 0, 14]) {
+function dim(a, b, text, tick = [0, 0, 3], off = [0, 0, 14], key) {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), T = new THREE.Vector3(...tick);
   const pts = [A, B, A.clone().add(T), A.clone().sub(T), B.clone().add(T), B.clone().sub(T)];
   const g = new THREE.BufferGeometry().setFromPoints(pts);
   g.setIndex([0, 1, 2, 3, 4, 5]);
   const l = new THREE.LineSegments(g, dimMat); l.renderOrder = 10; dims.add(l);
-  label(A.clone().add(B).multiplyScalar(0.5), text, 'dim', off);
+  label(A.clone().add(B).multiplyScalar(0.5), text, 'dim', off, key);
 }
-function label(pos, text, cls = 'dim', off = [0, 0, 14]) {
+function label(pos, text, cls = 'dim', off = [0, 0, 14], key) {
   const at = pos.clone(), to = pos.clone().add(new THREE.Vector3(...off));
   const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([at, to]), leadMat); ln.renderOrder = 10; dims.add(ln);
   const dot = document.createElement('div'); dot.className = 'dimdot';
   const od = new CSS2DObject(dot); od.position.copy(at); dims.add(od);
   const d = document.createElement('div'); d.className = cls; d.textContent = text;
+  if (key) { d.classList.add('edit'); d.title = 'Click to change this'; d.onclick = () => focusParam(key); }
   const o = new CSS2DObject(d); o.position.copy(to); o.center.set(off[0] < -0.1 ? 1 : off[0] > 0.1 ? 0 : 0.5, 0.5); dims.add(o);
 }
 function setDims() { dims.visible = showDims; dims.traverse(o => { if (o.isCSS2DObject) o.visible = showDims; }); }
@@ -350,14 +351,14 @@ function buildDims(L) {
   const sxr = L.sx;
   // labels parked well outside the part, each joined by one thin leader
   const out = Math.max(L.Wf, L.Wt) / 2;
-  dim([-hw, -L.Lf - 10, L.Tf], [hw, -L.Lf - 10, L.Tf], `Housing ${f(L.Wf)} mm`, [0, 3, 0], [out * 0.55, -40, 0]);
-  dim([-L.Wt / 2, L.setback + 10, L.barZ1], [L.Wt / 2, L.setback + 10, L.barZ1], `Front bar ${f(L.Wt)} mm`, [0, 3, 0], [-out * 0.55, 44, 0]);
-  dim([ex, 0, L.Tf], [ex, -L.Lf, L.Tf], `Length ${f(L.Lf)} mm`, [3, 0, 0], [48, -30, 0]);
-  dim([ex, 4, 0], [ex, 4, L.Tf], `Gap between your parts ${f(L.Tf)} mm`, [3, 0, 0], [52, 36, 0]);
-  dim([-ex, 0, L.Tf], [-ex, L.setback, L.Tf], `Set back ${f(L.setback)} mm from your edge`, [3, 0, 0], [-52, 36, 0]);
-  dim([-sxr, -8, 0], [sxr, -8, 0], `Screw rows ${f(2 * sxr)} mm apart`, [0, 3, 0], [-out * 0.6, -50, -20]);
-  if (L.hangOut > 0) dim([-hw - 6, -L.Lf, 0], [-hw - 6, -L.Lf - L.hangOut, 0], `Hangs out ${f(L.hangOut)} mm`, [3, 0, 0], [-46, -16, 0]);
-  label(new THREE.Vector3(0, L.closedGap - L.Ltray / 2, L.zb + P.floor), `Inside ${f(P.W)} × ${f(P.L)} × ${f(P.H)} mm`, 'dim big', [out + 40, -20, 30]);
+  dim([-hw, -L.Lf - 10, L.Tf], [hw, -L.Lf - 10, L.Tf], `Housing ${f(L.Wf)} mm`, [0, 3, 0], [out * 0.55, -40, 0], 'W');
+  dim([-L.Wt / 2, L.setback + 10, L.barZ1], [L.Wt / 2, L.setback + 10, L.barZ1], `Front bar ${f(L.Wt)} mm`, [0, 3, 0], [-out * 0.55, 44, 0], 'tbarExtra');
+  dim([ex, 0, L.Tf], [ex, -L.Lf, L.Tf], `Length ${f(L.Lf)} mm`, [3, 0, 0], [48, -30, 0], 'L');
+  dim([ex, 4, 0], [ex, 4, L.Tf], `Gap between your parts ${f(L.Tf)} mm`, [3, 0, 0], [52, 36, 0], 'H');
+  dim([-ex, 0, L.Tf], [-ex, L.setback, L.Tf], `Set back ${f(L.setback)} mm from your edge`, [3, 0, 0], [-52, 36, 0], 'tbarT');
+  dim([-sxr, -8, 0], [sxr, -8, 0], `Screw rows ${f(2 * sxr)} mm apart`, [0, 3, 0], [-out * 0.6, -50, -20], 'strip');
+  if (L.hangOut > 0) dim([-hw - 6, -L.Lf, 0], [-hw - 6, -L.Lf - L.hangOut, 0], `Hangs out ${f(L.hangOut)} mm`, [3, 0, 0], [-46, -16, 0], 'hang');
+  label(new THREE.Vector3(0, L.closedGap - L.Ltray / 2, L.zb + P.floor), `Inside ${f(P.W)} × ${f(P.L)} × ${f(P.H)} mm`, 'dim big', [out + 40, -20, 30], 'W');
   label(new THREE.Vector3(L.Wt / 4, L.setback, L.barZ0 + L.barH / 2), `Pops out ${f(L.popStroke)} mm`, 'dim', [out * 0.6, 54, -20]);
   world.add(dims); setDims();
 }
@@ -611,6 +612,7 @@ function demoStep() {
 let last = performance.now();
 function tick(now) {
   const dt = Math.min(250, now - last); last = now;
+  grid.visible = camera.position.y > grid.position.y + 1;   // looking up from underneath: no grid in front of the model
   if (!cur && queue.length) { cur = queue.shift(); cur.t = 0; cur.onStart && cur.onStart(); }
   if (cur) {
     cur.t += dt; const t = clamp01(cur.t / cur.dur); cur.fn(t); applyState();
@@ -793,8 +795,7 @@ function printParts(m = MESH) {
   out.push({ ...orient(m.sliderPrintB, false, 'Spring slider B (PETG)'), file: 'spring_slider_B_PETG', mat: 'petg' });
   out.push({ ...orient(m.digit, true, 'Finger clip A (PETG)'), file: 'finger_clip_A_PETG', mat: 'petg' });
   out.push({ ...orient(m.digitB, true, 'Finger clip B (PETG)'), file: 'finger_clip_B_PETG', mat: 'petg' });
-  out.push({ ...orient(m.lockPin, false, 'Lock lug A (PLA)'), file: 'lock_lug', mat: 'pla' });
-  out.push({ ...orient(m.lockPin, false, 'Lock lug B (PLA)'), file: 'lock_lug_B', mat: 'pla' });
+  out.push({ ...orient(m.lugTree || m.lockPin, false, 'Lock lugs A + B, on a snap-off frame (PLA)'), file: 'lock_lugs', mat: 'pla' });
   for (const p of out) p.cfg = cfgOf(p.file);
   return out;
 }
@@ -843,7 +844,7 @@ let layoutOn = false, layoutT0 = 0, layoutItems = [], camTween = null, layoutTim
 function sourceOf(file) {           // the assembled object a print part comes from (for the fly-out start)
   const A = R.mech.find(m => m.side > 0), B = R.mech.find(m => m.side < 0);
   return { housing: R.frame, drawer: R.tray, lid: R.lid, cassette_A: A.cas, cassette_B: B.cas, spring_slider_A_PETG: A.sl, spring_slider_B_PETG: B.sl,
-    finger_clip_A_PETG: A.dm, finger_clip_B_PETG: B.dm, lock_lug: A.lug, lock_lug_B: B.lug }[file];
+    finger_clip_A_PETG: A.dm, finger_clip_B_PETG: B.dm, lock_lugs: A.lug }[file];
 }
 const FLIP = new Set(['housing', 'finger_clip_A_PETG', 'finger_clip_B_PETG']);
 function clearLayout() {
@@ -855,12 +856,23 @@ function platePlan(meshes = MESH) {
   const all = printParts(meshes), by = f => all.find(p => p.file === f);
   const plates = [
     { name: 'Housing', mat: 'pla', parts: [by('housing')] },
-    { name: 'Drawer + cassettes + lugs', mat: 'pla', parts: [by('drawer'), by('cassette_A'), by('cassette_B'), by('lock_lug'), by('lock_lug_B')] },
+    { name: 'Drawer + cassettes + lugs', mat: 'pla', key: 'drawer', parts: [by('drawer'), by('cassette_A'), by('cassette_B'), by('lock_lugs')] },
     { name: 'Lid', mat: 'pla', parts: [by('lid')] },
     { name: 'PETG parts', mat: 'petg', warn: 'Springs + finger clips. Do not print in PLA', parts: [by('spring_slider_A_PETG'), by('spring_slider_B_PETG'), by('finger_clip_A_PETG'), by('finger_clip_B_PETG')] },
   ];
   return plates.map(pl => ({ ...pl, parts: pl.parts.filter(Boolean) })).filter(pl => pl.parts.length).map(pl => {
-    const parts = pack(pl.parts);                    // shelf-packed in bed coords, then centred on the plate
+    // plate 2: a cassette either side of the drawer, the lug frame under cassette A; anything else is shelf-packed
+    let parts = null;
+    if (pl.key === 'drawer') {
+      const [d, ca, cb, lg] = pl.parts, gp = 6;
+      if (d && ca && cb && ca.w + d.w + cb.w + 2 * gp <= BED - 4 && Math.max(d.d, ca.d + (lg ? gp + lg.d : 0)) <= BED - 4) {
+        d.x = 0; d.y = 0;
+        ca.x = -(d.w / 2 + gp + ca.w / 2); cb.x = d.w / 2 + gp + cb.w / 2; ca.y = cb.y = d.d / 2 - ca.d / 2;
+        if (lg) { lg.x = ca.x; lg.y = ca.y - ca.d / 2 - gp - lg.d / 2; }
+        parts = pl.parts;
+      }
+    }
+    parts = parts || pack(pl.parts);                 // in bed coords, then centred on the plate
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (const p of parts) { x0 = Math.min(x0, p.x - p.w / 2); x1 = Math.max(x1, p.x + p.w / 2); y0 = Math.min(y0, p.y - p.d / 2); y1 = Math.max(y1, p.y + p.d / 2); }
     const ox = BED / 2 - (x0 + x1) / 2, oy = BED / 2 - (y0 + y1) / 2;
@@ -875,7 +887,7 @@ function buildLayout() {
   let k = 0;
   plates.forEach((pl, i) => {
     const cx = (i % cols - (cols - 1) / 2) * pitch, cy = ((rows - 1) / 2 - Math.floor(i / cols)) * pitch, n = i + 1;
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(BED, BED, 3), [plateEdge, plateEdge, plateEdge, plateEdge, new THREE.MeshStandardMaterial({ map: plateTexture(n), roughness: 0.85 }), plateEdge]);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(BED, BED, 3), [plateEdge, plateEdge, plateEdge, plateEdge, new THREE.MeshStandardMaterial({ map: plateTexture(n), roughness: 0.85 }), plateUnder]);   // top: opaque print surface, bottom: smoked window
     plate.position.set(cx, cy, -1.5); plate.receiveShadow = true; layoutG.add(plate);
     let H = 0;
     for (const p of pl.parts) {
@@ -904,6 +916,8 @@ function buildLayout() {
   });
 }
 const plateEdge = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.9 });
+// underside of each plate: a dark smoked window, so from below you look up through it at the parts
+const plateUnder = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.6, transparent: true, opacity: 0.28, depthWrite: false });
 function stepLayout(now) {
   if (!layoutOn || !layoutItems.length) return;
   for (const it of layoutItems) {
@@ -948,18 +962,20 @@ document.getElementById('b-pull').onclick = () => { ac(); pull(); };
 document.getElementById('b-demo').onclick = e => { ac(); demo = !demo; e.target.classList.toggle('on', demo); e.target.textContent = demo ? '■ Stop demo' : '▶ Demo loop'; };
 document.getElementById('b-ghost').onclick = () => setGhost(!ghost);
 document.getElementById('b-explode').onclick = e => { explodeTarget = explodeTarget ? 0 : 1; e.target.classList.toggle('on', !!explodeTarget); };
-document.getElementById('b-labels').onclick = e => { showTips = !showTips; e.target.classList.toggle('on', showTips); e.target.textContent = 'Text labels: ' + (showTips ? 'on' : 'off'); clearHover(); };
+document.getElementById('b-labels').onclick = e => { showTips = !showTips; e.target.classList.toggle('on', showTips); e.target.textContent = 'Hover part names: ' + (showTips ? 'on' : 'off'); clearHover(); };
 document.getElementById('b-layout').onclick = () => setLayout(!layoutOn);
 document.getElementById('b-dims').onclick = e => { showDims = !showDims; setDims(); e.target.classList.toggle('on', showDims); };
 document.getElementById('b-surf').onclick = e => { showSurf = !showSurf; surfTop.visible = surfBot.visible = showSurf; e.target.classList.toggle('on', showSurf); };
 document.getElementById('b-sound').onclick = e => { soundOn = !soundOn; e.target.classList.toggle('on', soundOn); e.target.textContent = soundOn ? '🔊 Clicks on' : '🔇 Clicks off'; if (soundOn) { ac(); tickTick(0.6); } };
-document.querySelectorAll('#views button').forEach(b => b.onclick = () => view(b.dataset.v));
+// Only camera buttons carry data-v. Including every button in #views used to overwrite the
+// Text labels toggle above, making it look clickable while silently calling view(undefined).
+document.querySelectorAll('#views button[data-v]').forEach(b => b.onclick = () => view(b.dataset.v));
 document.getElementById('dl-all').onclick = () => exportSet(() => true, 'all');
 document.getElementById('dl-pla').onclick = () => exportSet(p => p.mat === 'pla', 'PLA');
 document.getElementById('dl-petg').onclick = () => exportSet(p => p.mat === 'petg', 'PETG');
 const stlBox = document.getElementById('dl-stl');
 for (const [file, label] of [['housing', 'Housing'], ['drawer', 'Drawer'], ['lid', 'Lid'], ['cassette_A', 'Cassette A'], ['cassette_B', 'Cassette B'],
-  ['spring_slider_A_PETG', 'Spring A · PETG'], ['spring_slider_B_PETG', 'Spring B · PETG'], ['finger_clip_A_PETG', 'Finger A · PETG'], ['finger_clip_B_PETG', 'Finger B · PETG'], ['lock_lug', 'Lock lug (print 2)']]) {
+  ['spring_slider_A_PETG', 'Spring A · PETG'], ['spring_slider_B_PETG', 'Spring B · PETG'], ['finger_clip_A_PETG', 'Finger A · PETG'], ['finger_clip_B_PETG', 'Finger B · PETG'], ['lock_lugs', 'Lock lugs (both, snap-off frame)']]) {
   const b = document.createElement('button'); b.textContent = '⬇ ' + label;
   b.onclick = () => MESH && withHQ(hq => { const p = printParts(hq).find(q => q.file === file); if (p) download(stl(p.mesh), `secret_drawer_${tag()}_${file}.stl`); });
   stlBox.appendChild(b);
