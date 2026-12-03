@@ -203,6 +203,7 @@ export function build(W, p, opt = {}) {
       tabs.push(box(x + s * a - (s > 0 ? 0 : m), x + s * a + (s > 0 ? m : 0), len / 2 - tab / 2, len / 2 + tab / 2, 0, th));   // side tab
       tabs.push(box(x - tab / 2, x + tab / 2, -m, 0.01, 0, th));                                                              // end tab
     }
+    tabs.push(box(xA + a - 0.01, xB - a + 0.01, len / 2 - tab / 2, len / 2 + tab / 2, 0, th));                               // middle tab joining the two lugs
     parts.lugTree = Manifold.union([frame, pin.translate([xA, 0, 0]), pin.translate([xB, 0, 0]), ...tabs]);
   }
 

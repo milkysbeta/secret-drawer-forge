@@ -864,11 +864,16 @@ function platePlan(meshes = MESH) {
     // plate 2: a cassette either side of the drawer, the lug frame under cassette A; anything else is shelf-packed
     let parts = null;
     if (pl.key === 'drawer') {
-      const [d, ca, cb, lg] = pl.parts, gp = 6;
-      if (d && ca && cb && ca.w + d.w + cb.w + 2 * gp <= BED - 4 && Math.max(d.d, ca.d + (lg ? gp + lg.d : 0)) <= BED - 4) {
+      // nestled: the cassettes sit right beside the drawer body (3 mm gap), tucked under the wide front bar,
+      // so the nozzle travels as little as possible between parts
+      const [d, ca, cb, lg] = pl.parts, gp = 3, L = LAY || layout(P);
+      const body = L.Wd / 2 + L.ridge, bar = P.tbarT;
+      const x = body + gp + ca.w / 2, yTop = d.d / 2 - bar - gp;
+      const need = Math.max(d.w, 2 * (x + ca.w / 2)), deep = bar + gp + ca.d + (lg ? gp + lg.d : 0);
+      if (d && ca && cb && need <= BED - 4 && deep <= d.d && d.d <= BED - 4) {
         d.x = 0; d.y = 0;
-        ca.x = -(d.w / 2 + gp + ca.w / 2); cb.x = d.w / 2 + gp + cb.w / 2; ca.y = cb.y = d.d / 2 - ca.d / 2;
-        if (lg) { lg.x = ca.x; lg.y = ca.y - ca.d / 2 - gp - lg.d / 2; }
+        ca.x = -x; cb.x = x; ca.y = cb.y = yTop - ca.d / 2;
+        if (lg) { lg.x = -(body + gp + lg.w / 2); lg.y = ca.y - ca.d / 2 - gp - lg.d / 2; }   // hugging the drawer body too
         parts = pl.parts;
       }
     }
